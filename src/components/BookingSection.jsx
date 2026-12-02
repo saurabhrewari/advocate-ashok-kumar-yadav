@@ -45,10 +45,12 @@ export default function BookingSection({
   const [utr, setUtr] = useState('');
   const [copied, setCopied] = useState(false);
   const [sending, setSending] = useState(false);
+  const [deliveryStatus, setDeliveryStatus] = useState('idle');
   const [error, setError] = useState('');
   const [confirmed, setConfirmed] = useState(null);
   const [sectionRef, visible] = useInView();
   const copyTimerRef = useRef(null);
+  const lastPayloadRef = useRef(null);
 
   useEffect(() => () => clearTimeout(copyTimerRef.current), []);
 
@@ -215,10 +217,30 @@ export default function BookingSection({
       'Brief Matter': note.trim() || '—',
     };
 
+    lastPayloadRef.current = payload;
+
+    // Show Visit / Callback Pass immediately (0ms perceived wait) while delivering in background
+    setConfirmed({
+      ref,
+      mode: consultationMode,
+      name: trimmedName,
+      phone: mobileCheck.normalized,
+      city: city.trim(),
+      matter: area.title,
+      date,
+      slotLabel: `${slotObj.label} (${slotObj.time})`,
+      utr: cleanUtr,
+    });
+    deliverBooking(payload);
+  };
+
+  const deliverBooking = async (payload) => {
     setSending(true);
+    setDeliveryStatus('sending');
     try {
       const res = await fetch('https://api.web3forms.com/submit', {
         method: 'POST',
+        keepalive: true,
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
@@ -227,19 +249,9 @@ export default function BookingSection({
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.message || 'Submission failed');
-      setConfirmed({
-        ref,
-        mode: consultationMode,
-        name: trimmedName,
-        phone: mobileCheck.normalized,
-        city: city.trim(),
-        matter: area.title,
-        date,
-        slotLabel: `${slotObj.label} (${slotObj.time})`,
-        utr: cleanUtr,
-      });
+      setDeliveryStatus('sent');
     } catch {
-      setError('Could not send right now. Please check your internet and try again.');
+      setDeliveryStatus('failed');
     } finally {
       setSending(false);
     }
@@ -337,6 +349,30 @@ export default function BookingSection({
               </div>
 
               <div className="px-6 py-6 sm:px-8 space-y-5">
+                {deliveryStatus === 'sending' && (
+                  <p className="text-[12.5px] text-ink-muted flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-gold" aria-hidden="true" />
+                    Notifying Advocate Ashok&apos;s chamber…
+                  </p>
+                )}
+                {deliveryStatus === 'sent' && (
+                  <p className="text-[12.5px] text-emerald-700 font-medium flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                    Sent to Advocate Ashok&apos;s chamber
+                  </p>
+                )}
+                {deliveryStatus === 'failed' && (
+                  <div className="rounded-xl bg-red-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px] text-red-700">
+                    <span>Network delayed sending.</span>
+                    <button
+                      type="button"
+                      onClick={() => lastPayloadRef.current && deliverBooking(lastPayloadRef.current)}
+                      className="font-semibold underline underline-offset-2"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
                 <dl className="grid grid-cols-2 gap-4 text-[14px]">
                   <div>
                     <dt className="text-[12px] text-ink-faint">Client</dt>
