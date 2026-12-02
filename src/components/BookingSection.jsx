@@ -198,10 +198,10 @@ export default function BookingSection({
 
     const ref = `AKY-${Math.floor(1000 + Math.random() * 9000)}`;
     const payload = {
-      _subject: `New Legal Booking ${ref} – ${isPhone ? '₹99 Phone Callback' : 'Free Chamber 415 Visit'}`,
-      _template: 'table',
-      _captcha: 'false',
-      _honey: e.target.elements['bot-field']?.value || '',
+      access_key: 'e6982a43-1fc4-4ef9-9766-5b0306ab6f4b',
+      from_name: 'Advocate Ashok Kumar Yadav Website',
+      subject: `New Booking ${ref} – ${isPhone ? '₹99 Phone Callback' : 'Free Chamber 415 Visit'}`,
+      botcheck: e.target.elements['bot-field']?.value || '',
       'Booking Ref': ref,
       'Consultation Mode': isPhone ? 'Phone advice (callback)' : 'Chamber 415 visit',
       Fee: isPhone ? '₹99' : 'Free',
@@ -217,7 +217,7 @@ export default function BookingSection({
 
     setSending(true);
     try {
-      const res = await fetch('https://formsubmit.co/ajax/sy0356101@gmail.com', {
+      const res = await fetch('https://api.web3forms.com/submit', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -225,7 +225,8 @@ export default function BookingSection({
         },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Submission failed');
       setConfirmed({
         ref,
         mode: consultationMode,
