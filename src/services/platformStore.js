@@ -391,10 +391,28 @@ export function updateCaseStage(data, caseId, updates = {}) {
   return next;
 }
 
+export function dedupeHearings(hearings = []) {
+  const seen = new Set();
+  const out = [];
+  for (const h of hearings) {
+    const key = [
+      String(h.date || '').trim(),
+      String(h.stage || '').trim().toLowerCase(),
+      String(h.courtRoom || '').trim().toLowerCase(),
+      String(h.notes || '').trim().toLowerCase(),
+    ].join('|');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(h);
+  }
+  return out;
+}
+
 export function addCaseHearing(data, caseId, hearing) {
+  const dateStr = hearing.date || new Date().toISOString().slice(0, 10);
   const entry = {
     id: `hr-${Date.now()}`,
-    date: hearing.date || new Date().toISOString().slice(0, 10),
+    date: dateStr,
     courtRoom: hearing.courtRoom || 'District Court Complex, Rewari',
     stage: hearing.stage || 'Next Hearing Date',
     notes: hearing.notes || '',
@@ -404,13 +422,19 @@ export function addCaseHearing(data, caseId, hearing) {
     ...data,
     cases: data.cases.map((c) => {
       if (c.id !== caseId) return c;
+      const existing = dedupeHearings(c.hearings || []);
+      const sameDateIdx = existing.findIndex((h) => h.date === dateStr);
+      const updatedHearings =
+        sameDateIdx >= 0
+          ? existing.map((h, i) => (i === sameDateIdx ? { ...h, ...entry, id: h.id } : h))
+          : [...existing, entry];
       return {
         ...c,
         stage: hearing.stage || c.stage,
         nextHearingDate: hearing.date || c.nextHearingDate,
         courtRoom: hearing.courtRoom || c.courtRoom,
         latestClientNote: hearing.notes || c.latestClientNote,
-        hearings: [...(c.hearings || []), entry],
+        hearings: updatedHearings,
       };
     }),
   };

@@ -23,6 +23,7 @@ import {
   loadPlatformData,
   findClientCase,
   getCaseAccessCode,
+  dedupeHearings,
   uploadClientDocMetadata,
   decodeClientInviteToken,
   upsertInvitedCase,
@@ -687,7 +688,7 @@ export default function ClientPortal({ onBack }) {
                     {isHindi ? 'पेशी व कार्यवाही विवरण' : 'Hearing & Proceedings Log'}
                   </h3>
                   <div className="space-y-4">
-                    {[...activeCase.hearings].reverse().map((hr) => (
+                    {[...dedupeHearings(activeCase.hearings || [])].reverse().map((hr) => (
                       <div
                         key={hr.id}
                         className="rounded-2xl bg-paper-soft px-4 py-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-2"

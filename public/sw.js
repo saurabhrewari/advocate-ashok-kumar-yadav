@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chamber415-v1';
+const CACHE_NAME = 'chamber415-v2';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
