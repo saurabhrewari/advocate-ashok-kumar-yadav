@@ -736,34 +736,96 @@ function fromBase64Url(token) {
 
 export function encodeClientInviteToken(caseObj) {
   if (!caseObj || !caseObj.id) return '';
-  const compact = {
-    id: caseObj.id,
-    clientName: caseObj.clientName,
-    phone: caseObj.phone,
-    title: caseObj.title,
-    practiceArea: caseObj.practiceArea,
-    courtName: caseObj.courtName,
-    courtRoom: caseObj.courtRoom,
-    cnrNumber: caseObj.cnrNumber,
-    stage: caseObj.stage,
-    nextHearingDate: caseObj.nextHearingDate,
-    opposingParty: caseObj.opposingParty,
-    opposingCounsel: caseObj.opposingCounsel,
-    latestClientNote: caseObj.latestClientNote,
-    portalAppEnabled: caseObj.portalAppEnabled !== false,
-    hearings: (caseObj.hearings || []).slice(-6),
-    documents: (caseObj.documents || []).slice(0, 12),
-    billing: (caseObj.billing || []).slice(0, 10),
-  };
-  return toBase64Url(JSON.stringify(compact));
+  const courtIdx = COURT_COMPLEXES.indexOf(caseObj.courtName);
+  const stageIdx = CASE_STAGES.indexOf(caseObj.stage);
+  const arr = [
+    1,
+    caseObj.id,
+    caseObj.clientName || '',
+    String(caseObj.phone || '').replace(/\D/g, '').slice(-10),
+    caseObj.title || '',
+    courtIdx >= 0 ? courtIdx : caseObj.courtName || '',
+    caseObj.courtRoom || '',
+    caseObj.cnrNumber && caseObj.cnrNumber !== 'Pending Filing' ? caseObj.cnrNumber : '',
+    stageIdx >= 0 ? stageIdx : caseObj.stage || 0,
+    caseObj.nextHearingDate || '',
+    caseObj.opposingParty && caseObj.opposingParty !== 'To be confirmed' ? caseObj.opposingParty : '',
+    caseObj.latestClientNote || '',
+    caseObj.portalAppEnabled === false ? 0 : 1,
+  ];
+  return toBase64Url(JSON.stringify(arr));
 }
 
 export function decodeClientInviteToken(token) {
   try {
     if (!token || typeof token !== 'string') return null;
     const parsed = JSON.parse(fromBase64Url(token.trim()));
-    if (!parsed || !parsed.id || !parsed.clientName) return null;
-    return parsed;
+
+    // Compact v1 positional array format
+    if (Array.isArray(parsed) && parsed[0] === 1 && parsed[1] && parsed[2]) {
+      const [
+        ,
+        id,
+        clientName,
+        phone = '',
+        title = '',
+        courtVal = 0,
+        courtRoom = '',
+        cnrNumber = '',
+        stageVal = 0,
+        nextHearingDate = '',
+        opposingParty = '',
+        latestClientNote = '',
+        portalFlag = 1,
+      ] = parsed;
+      const courtName =
+        typeof courtVal === 'number'
+          ? COURT_COMPLEXES[courtVal] || COURT_COMPLEXES[0]
+          : courtVal || COURT_COMPLEXES[0];
+      const stage =
+        typeof stageVal === 'number'
+          ? CASE_STAGES[stageVal] || CASE_STAGES[0]
+          : stageVal || CASE_STAGES[0];
+      return {
+        id,
+        clientName,
+        phone,
+        title: title || `Legal Matter — ${clientName}`,
+        practiceArea: 'District Court Matter',
+        courtName,
+        courtRoom: courtRoom || courtName,
+        cnrNumber: cnrNumber || 'Pending Filing',
+        stage,
+        nextHearingDate,
+        opposingParty: opposingParty || 'Recorded in File',
+        opposingCounsel: '',
+        latestClientNote,
+        portalAppEnabled: portalFlag !== 0,
+        hearings: nextHearingDate
+          ? [
+              {
+                id: `${id}-hr-next`,
+                date: nextHearingDate,
+                courtRoom: courtRoom || courtName,
+                stage,
+                notes: latestClientNote || 'Scheduled court date.',
+              },
+            ]
+          : [],
+        documents: [
+          { id: `${id}-d1`, label: 'Aadhaar / ID Proof', status: 'pending', fileName: '', uploadedAt: '' },
+          { id: `${id}-d2`, label: 'Case Papers / Notice', status: 'pending', fileName: '', uploadedAt: '' },
+          { id: `${id}-d3`, label: 'Signed Vakalatnama', status: 'pending', fileName: '', uploadedAt: '' },
+        ],
+        billing: [],
+      };
+    }
+
+    // Backwards-compatible object format
+    if (parsed && !Array.isArray(parsed) && parsed.id && parsed.clientName) {
+      return parsed;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -782,7 +844,7 @@ export function upsertInvitedCase(data, invitedCase) {
 
 export function buildClientPortalInviteUrl(caseObj, origin = 'https://advashokkumaryadav.in') {
   const token = encodeClientInviteToken(caseObj);
-  return `${origin}/#portal?invite=${token}`;
+  return `${origin}/#p=${token}`;
 }
 
 export function buildClientAppInviteMessage(caseObj, origin = 'https://advashokkumaryadav.in') {

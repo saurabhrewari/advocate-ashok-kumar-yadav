@@ -16,7 +16,7 @@ import LawyerDashboard from './components/LawyerDashboard';
 function readRouteFromHash() {
   if (typeof window === 'undefined') return 'home';
   const h = window.location.hash.replace(/^#\/?/, '').toLowerCase().trim();
-  if (h === 'portal' || h.startsWith('portal?')) return 'portal';
+  if (h === 'portal' || h.startsWith('portal?') || h.startsWith('p=')) return 'portal';
   if (h === 'admin' || h.startsWith('admin?')) return 'admin';
   return 'home';
 }

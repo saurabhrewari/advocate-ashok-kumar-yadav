@@ -58,14 +58,20 @@ export default function ClientPortal({ onBack }) {
     return /iphone|ipad|ipod/i.test(navigator.userAgent);
   }, []);
 
-  // Auto-unlock accepted case from Admin WhatsApp Invite link (#portal?invite=...)
+  // Auto-unlock accepted case from Admin WhatsApp Invite link (#p=... or #portal?invite=...)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const hash = window.location.hash || '';
-    const qIdx = hash.indexOf('?');
-    if (qIdx === -1) return;
-    const params = new URLSearchParams(hash.slice(qIdx + 1));
-    const token = params.get('invite');
+    const rawHash = (window.location.hash || '').replace(/^#\/?/, '');
+    let token = '';
+    if (rawHash.startsWith('p=')) {
+      token = rawHash.slice(2);
+    } else {
+      const qIdx = rawHash.indexOf('?');
+      if (qIdx !== -1) {
+        const params = new URLSearchParams(rawHash.slice(qIdx + 1));
+        token = params.get('invite') || '';
+      }
+    }
     if (!token) return;
     const invited = decodeClientInviteToken(token);
     if (invited) {

@@ -250,12 +250,14 @@ test('Platform store: starts clean (zero demo data), registers real cases, flags
   const waUrl = buildClientWhatsAppUrl('9812000415', buildCaseUpdateMessage(created));
   assert.ok(waUrl.startsWith('https://wa.me/919812000415?text='));
 
-  // Client App download permission & invite token round-trip
+  // Client App download permission & compact short invite token round-trip
   assert.equal(created.portalAppEnabled, true);
   const inviteUrl = buildClientPortalInviteUrl(created);
-  assert.ok(inviteUrl.startsWith('https://advashokkumaryadav.in/#portal?invite='));
+  assert.ok(inviteUrl.startsWith('https://advashokkumaryadav.in/#p='));
+  assert.ok(inviteUrl.length < 320, `Expected compact invite URL, got length ${inviteUrl.length}`);
   const decoded = decodeClientInviteToken(encodeClientInviteToken(created));
   assert.equal(decoded?.id, 'AKY-1001');
+  assert.equal(decoded?.clientName, 'Harish Yadav');
   assert.equal(decoded?.portalAppEnabled, true);
 
   const locked = setCasePortalAccess(withCase, 'AKY-1001', false);
