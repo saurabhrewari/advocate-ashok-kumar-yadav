@@ -13,6 +13,7 @@ import {
   LogOut,
   Plus,
   UserCheck,
+  Download,
 } from 'lucide-react';
 import { useLang } from '../context/LangContext';
 import { LAWYER } from '../data/legalData';
@@ -22,6 +23,8 @@ import {
   loadPlatformData,
   findClientCase,
   uploadClientDocMetadata,
+  decodeClientInviteToken,
+  upsertInvitedCase,
 } from '../services/platformStore';
 
 export default function ClientPortal({ onBack }) {
@@ -38,17 +41,104 @@ export default function ClientPortal({ onBack }) {
   const [customDocFile, setCustomDocFile] = useState('');
   const [uploadNotice, setUploadNotice] = useState('');
 
-  // Refresh data if localStorage changed in another tab
+  // PWA install state (unlocked ONLY for admin-accepted cases with portalAppEnabled !== false)
+  const [installPrompt, setInstallPrompt] = useState(() =>
+    typeof window !== 'undefined' ? window.__akyInstallPrompt || null : null
+  );
+  const [isInstalled, setIsInstalled] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia?.('(display-mode: standalone)')?.matches ||
+      window.navigator?.standalone === true
+    );
+  });
+  const [showIosGuide, setShowIosGuide] = useState(false);
+  const isIOS = useMemo(() => {
+    if (typeof navigator === 'undefined') return false;
+    return /iphone|ipad|ipod/i.test(navigator.userAgent);
+  }, []);
+
+  // Auto-unlock accepted case from Admin WhatsApp Invite link (#portal?invite=...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const hash = window.location.hash || '';
+    const qIdx = hash.indexOf('?');
+    if (qIdx === -1) return;
+    const params = new URLSearchParams(hash.slice(qIdx + 1));
+    const token = params.get('invite');
+    if (!token) return;
+    const invited = decodeClientInviteToken(token);
+    if (invited) {
+      const next = upsertInvitedCase(loadPlatformData(), invited);
+      setData(next);
+      setActiveCaseId(invited.id);
+      setActiveLeadOnly(null);
+      try {
+        window.history.replaceState(null, '', `${window.location.pathname}#portal`);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
+
+  // Refresh data if localStorage changed in another tab + listen for PWA install readiness
   useEffect(() => {
     const onStorage = () => setData(loadPlatformData());
+    const onInstallReady = () => setInstallPrompt(window.__akyInstallPrompt || null);
+    const onInstalled = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+    };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('aky-install-available', onInstallReady);
+    window.addEventListener('aky-app-installed', onInstalled);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('aky-install-available', onInstallReady);
+      window.removeEventListener('aky-app-installed', onInstalled);
+    };
   }, []);
 
   const activeCase = useMemo(
     () => (activeCaseId ? data.cases.find((c) => c.id === activeCaseId) || null : null),
     [data.cases, activeCaseId]
   );
+
+  // Only allow Client App installation once Advocate Ashok has accepted/added the case AND enabled portal app access
+  const canInstallClientApp = Boolean(activeCase && activeCase.portalAppEnabled !== false);
+
+  // Dynamically switch manifest to Client Case Tracker manifest ONLY when permitted
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const link = document.querySelector('link[rel="manifest"]');
+    if (!link) return;
+    if (canInstallClientApp) {
+      link.setAttribute('href', '/manifest-client.webmanifest');
+    } else {
+      link.setAttribute('href', '/manifest.webmanifest');
+    }
+    return () => {
+      link.setAttribute('href', '/manifest.webmanifest');
+    };
+  }, [canInstallClientApp]);
+
+  const handleInstallClientApp = async () => {
+    if (!canInstallClientApp) return;
+    if (installPrompt) {
+      try {
+        installPrompt.prompt();
+        const choice = await installPrompt.userChoice;
+        if (choice?.outcome === 'accepted') {
+          setIsInstalled(true);
+          setInstallPrompt(null);
+        }
+      } catch {
+        setShowIosGuide(true);
+      }
+    } else {
+      setShowIosGuide((v) => !v);
+    }
+  };
 
   const handleLookup = (e) => {
     e.preventDefault();
@@ -190,7 +280,17 @@ export default function ClientPortal({ onBack }) {
             <span>{pt.backToSite}</span>
           </button>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            {canInstallClientApp && !isInstalled && (
+              <button
+                type="button"
+                onClick={handleInstallClientApp}
+                className="inline-flex items-center gap-1.5 rounded-full bg-night text-white hover:bg-black px-3 py-1.5 text-[12px] font-medium transition shadow-sm"
+              >
+                <Download className="w-3.5 h-3.5 text-gold-light" aria-hidden="true" />
+                <span>{isHindi ? 'ऐप डाउनलोड' : 'Install App'}</span>
+              </button>
+            )}
             <span className="hidden sm:inline text-[13px] font-medium text-ink-muted">
               {LAWYER.short} · {LAWYER.chamber}
             </span>
@@ -332,8 +432,8 @@ export default function ClientPortal({ onBack }) {
                 </div>
                 <p className="text-[13.5px] text-ink-muted bg-paper-soft rounded-2xl p-4">
                   {isHindi
-                    ? 'आपका परामर्श अनुरोध दर्ज हो चुका है। केस फ़ाइल तैयार होने के बाद सभी तारीख़ें और दस्तावेज़ सूची यहीं दिखाई देंगी।'
-                    : 'Your consultation request is recorded. Once your matter is opened as a court file at Chamber 415, full hearing dates and document checklists will appear here.'}
+                    ? 'आपका परामर्श अनुरोध दर्ज हो चुका है। एडवोकेट अशोक कुमार यादव द्वारा केस स्वीकार किए जाने के बाद सभी तारीख़ें, दस्तावेज़ सूची और क्लाइंट ऐप डाउनलोड यहीं अनलॉक हो जाएगा।'
+                    : 'Your consultation request is recorded. Once Advocate Ashok Kumar Yadav accepts and registers your court file at Chamber 415, full hearing dates, document checklists, and Client App download will unlock here.'}
                 </p>
               </div>
             </div>
@@ -349,6 +449,40 @@ export default function ClientPortal({ onBack }) {
           </div>
         ) : (
           <div className="space-y-8 rise">
+            {/* Approved Client App Install Banner (ONLY shown when case is accepted & Admin granted permission) */}
+            {canInstallClientApp && !isInstalled && (
+              <div className="rounded-2xl bg-white p-4 sm:p-5 ring-1 ring-gold/35 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-[13.5px]">
+                  <p className="font-semibold text-ink flex items-center gap-2">
+                    <Download className="w-4 h-4 text-gold shrink-0" aria-hidden="true" />
+                    {isHindi
+                      ? 'आपका केस स्वीकृत है — क्लाइंट केस ट्रैकर ऐप इंस्टॉल करें'
+                      : 'Case Accepted — Install Your Private Client App'}
+                  </p>
+                  <p className="text-ink-muted text-[12.5px] mt-0.5">
+                    {isHindi
+                      ? 'अपनी पेशी की तारीख़ें और दस्तावेज़ सीधे फोन होम स्क्रीन से देखें (ऑफ़लाइन भी उपलब्ध)।'
+                      : 'Check hearing dates, court room, and document checklist directly from your phone home screen.'}
+                  </p>
+                  {showIosGuide && (
+                    <p className="mt-2 text-[12px] text-ink-soft bg-paper-soft rounded-xl px-3 py-2">
+                      {isIOS
+                        ? 'iPhone / Safari: Tap the Share button (bottom bar) → Add to Home Screen → Add.'
+                        : 'Chrome / Edge: Tap the ⋮ menu (or address bar install icon) → Install app / Add to Home screen.'}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleInstallClientApp}
+                  className="btn-primary py-2.5 px-4 text-[13px] shrink-0"
+                >
+                  <Download className="w-4 h-4" aria-hidden="true" />
+                  {isHindi ? 'ऐप इंस्टॉल करें' : 'Install Client App'}
+                </button>
+              </div>
+            )}
+
             {/* Case Summary Obsidian Header */}
             <section className="rounded-[28px] bg-night text-white p-6 sm:p-8 shadow-[0_24px_60px_-24px_rgba(11,11,13,0.35)]">
               <div className="flex flex-wrap items-start justify-between gap-4">

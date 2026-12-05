@@ -313,6 +313,7 @@ export function convertLeadToCase(data, leadId) {
     courtRoom: 'Chamber No. 415 · Initial Review',
     cnrNumber: 'Pending Filing',
     stage: 'Consultation Completed',
+    portalAppEnabled: true,
     nextHearingDate: lead.date,
     opposingParty: lead.opposingParty || 'To be confirmed',
     opposingCounsel: 'Not yet recorded',
@@ -582,6 +583,7 @@ export function addDirectCase(data, payload) {
     courtRoom: String(payload.courtRoom || '').trim() || 'District Court Complex, Rewari',
     cnrNumber: String(payload.cnrNumber || '').trim() || 'Pending Filing',
     stage: payload.stage || 'Filed in Court',
+    portalAppEnabled: payload.portalAppEnabled !== false,
     nextHearingDate: payload.nextHearingDate || today,
     opposingParty: String(payload.opposingParty || '').trim() || 'To be confirmed',
     opposingCounsel: String(payload.opposingCounsel || '').trim() || 'Not recorded',
@@ -696,4 +698,106 @@ export function clearDemoData() {
   const empty = { leads: [], cases: [] };
   savePlatformData(empty);
   return empty;
+}
+
+export function setCasePortalAccess(data, caseId, enabled) {
+  const next = {
+    ...data,
+    cases: (data.cases || []).map((c) =>
+      c.id === caseId ? { ...c, portalAppEnabled: Boolean(enabled) } : c
+    ),
+  };
+  savePlatformData(next);
+  return next;
+}
+
+function toBase64Url(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const b64 =
+    typeof btoa === 'function'
+      ? btoa(bin)
+      : Buffer.from(bytes).toString('base64');
+  return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function fromBase64Url(token) {
+  const pad = token.length % 4 === 0 ? '' : '='.repeat(4 - (token.length % 4));
+  const b64 = token.replace(/-/g, '+').replace(/_/g, '/') + pad;
+  if (typeof atob === 'function') {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  return Buffer.from(b64, 'base64').toString('utf8');
+}
+
+export function encodeClientInviteToken(caseObj) {
+  if (!caseObj || !caseObj.id) return '';
+  const compact = {
+    id: caseObj.id,
+    clientName: caseObj.clientName,
+    phone: caseObj.phone,
+    title: caseObj.title,
+    practiceArea: caseObj.practiceArea,
+    courtName: caseObj.courtName,
+    courtRoom: caseObj.courtRoom,
+    cnrNumber: caseObj.cnrNumber,
+    stage: caseObj.stage,
+    nextHearingDate: caseObj.nextHearingDate,
+    opposingParty: caseObj.opposingParty,
+    opposingCounsel: caseObj.opposingCounsel,
+    latestClientNote: caseObj.latestClientNote,
+    portalAppEnabled: caseObj.portalAppEnabled !== false,
+    hearings: (caseObj.hearings || []).slice(-6),
+    documents: (caseObj.documents || []).slice(0, 12),
+    billing: (caseObj.billing || []).slice(0, 10),
+  };
+  return toBase64Url(JSON.stringify(compact));
+}
+
+export function decodeClientInviteToken(token) {
+  try {
+    if (!token || typeof token !== 'string') return null;
+    const parsed = JSON.parse(fromBase64Url(token.trim()));
+    if (!parsed || !parsed.id || !parsed.clientName) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function upsertInvitedCase(data, invitedCase) {
+  if (!invitedCase || !invitedCase.id) return data;
+  const exists = (data.cases || []).some((c) => c.id === invitedCase.id);
+  const nextCases = exists
+    ? data.cases.map((c) => (c.id === invitedCase.id ? { ...c, ...invitedCase } : c))
+    : [invitedCase, ...(data.cases || [])];
+  const next = { ...data, cases: nextCases };
+  savePlatformData(next);
+  return next;
+}
+
+export function buildClientPortalInviteUrl(caseObj, origin = 'https://advashokkumaryadav.in') {
+  const token = encodeClientInviteToken(caseObj);
+  return `${origin}/#portal?invite=${token}`;
+}
+
+export function buildClientAppInviteMessage(caseObj, origin = 'https://advashokkumaryadav.in') {
+  const link = buildClientPortalInviteUrl(caseObj, origin);
+  return [
+    `Namaste ${caseObj.clientName} ji,`,
+    `Your case (${caseObj.id} — ${caseObj.title}) has been registered at Chamber No. 415, District Court Rewari.`,
+    ``,
+    `You can now open & install your private Client Case Tracker App here:`,
+    link,
+    ``,
+    `• Next Hearing: ${caseObj.nextHearingDate || 'To be updated'}`,
+    `• Court: ${caseObj.courtName}`,
+    `• Access Code (if asked): Last 4 digits of your registered mobile`,
+    ``,
+    `— ${LAWYER.name}`,
+  ].join('\n');
 }

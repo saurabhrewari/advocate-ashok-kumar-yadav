@@ -16,6 +16,10 @@ import {
   generateUpiFeeLink,
   exportChamberBackup,
   importChamberBackup,
+  setCasePortalAccess,
+  encodeClientInviteToken,
+  decodeClientInviteToken,
+  buildClientPortalInviteUrl,
 } from '../src/services/platformStore.js';
 import {
   generateConsultationIcs,
@@ -245,6 +249,17 @@ test('Platform store: starts clean (zero demo data), registers real cases, flags
 
   const waUrl = buildClientWhatsAppUrl('9812000415', buildCaseUpdateMessage(created));
   assert.ok(waUrl.startsWith('https://wa.me/919812000415?text='));
+
+  // Client App download permission & invite token round-trip
+  assert.equal(created.portalAppEnabled, true);
+  const inviteUrl = buildClientPortalInviteUrl(created);
+  assert.ok(inviteUrl.startsWith('https://advashokkumaryadav.in/#portal?invite='));
+  const decoded = decodeClientInviteToken(encodeClientInviteToken(created));
+  assert.equal(decoded?.id, 'AKY-1001');
+  assert.equal(decoded?.portalAppEnabled, true);
+
+  const locked = setCasePortalAccess(withCase, 'AKY-1001', false);
+  assert.equal(locked.cases[0].portalAppEnabled, false);
 });
 
 test('index.html JSON-LD: valid JSON, required @graph types, zero phone numbers, zero BCI superlatives', () => {

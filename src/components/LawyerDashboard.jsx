@@ -51,6 +51,9 @@ import {
   exportChamberBackup,
   importChamberBackup,
   clearDemoData,
+  setCasePortalAccess,
+  buildClientPortalInviteUrl,
+  buildClientAppInviteMessage,
 } from '../services/platformStore';
 import {
   buildCaseUpdateMessage,
@@ -383,6 +386,21 @@ export default function LawyerDashboard({ onBack }) {
     const next = verifyDocument(data, selectedCase.id, docId, nextStatus);
     setData(next);
     showToast(nextStatus === 'verified' ? 'Document verified.' : 'Document marked pending.');
+  };
+
+  const handleToggleClientApp = (caseItem) => {
+    const nextEnabled = caseItem.portalAppEnabled === false;
+    const next = setCasePortalAccess(data, caseItem.id, nextEnabled);
+    setData(next);
+    showToast(
+      nextEnabled
+        ? isHindi
+          ? 'क्लाइंट ऐप डाउनलोड की अनुमति दी गई।'
+          : 'Client App download enabled for this case.'
+        : isHindi
+        ? 'क्लाइंट ऐप डाउनलोड लॉक किया गया।'
+        : 'Client App download locked for this case.'
+    );
   };
 
   const handleSelectFeeCase = (caseId) => {
@@ -1487,6 +1505,72 @@ export default function LawyerDashboard({ onBack }) {
                             </button>
                           </div>
                         </form>
+
+                        {/* Client App Permission & Invite Link */}
+                        <div className="rounded-[24px] bg-night text-white p-5 sm:p-6 space-y-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <p className="text-[11px] uppercase tracking-[0.15em] text-gold-light font-semibold">
+                                {isHindi ? 'क्लाइंट पोर्टल ऐप अनुमति' : 'Client Portal App Permission'}
+                              </p>
+                              <p className="text-[13px] text-white/75 mt-0.5">
+                                {selectedCase.portalAppEnabled !== false
+                                  ? isHindi
+                                    ? 'क्लाइंट अपने फोन पर केस ट्रैकर ऐप डाउनलोड कर सकता है।'
+                                    : 'Allowed — Client can install the Case Tracker App on their phone via invite link.'
+                                  : isHindi
+                                  ? 'लॉक — क्लाइंट को ऐप डाउनलोड की अनुमति नहीं है।'
+                                  : 'Locked — Client App download is disabled for this case.'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleClientApp(selectedCase)}
+                              className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold transition shrink-0 ${
+                                selectedCase.portalAppEnabled !== false
+                                  ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/30 hover:bg-emerald-500/30'
+                                  : 'bg-white/10 text-white/75 ring-1 ring-white/15 hover:bg-white/15'
+                              }`}
+                            >
+                              {selectedCase.portalAppEnabled !== false
+                                ? 'App Access: Allowed ✓'
+                                : 'App Access: Locked'}
+                            </button>
+                          </div>
+
+                          {selectedCase.portalAppEnabled !== false && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              {selectedCase.phone && (
+                                <a
+                                  href={buildClientWhatsAppUrl(
+                                    selectedCase.phone,
+                                    buildClientAppInviteMessage(selectedCase)
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="btn-gold py-2 px-4 text-[12.5px]"
+                                >
+                                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                                  {isHindi ? 'WhatsApp पर क्लाइंट ऐप लिंक भेजें' : 'Send Client App Invite (WhatsApp)'}
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyText('client-invite', buildClientPortalInviteUrl(selectedCase))
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/15 px-3.5 py-2 text-[12.5px] font-medium text-white transition"
+                              >
+                                {copiedKey === 'client-invite' ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                )}
+                                {copiedKey === 'client-invite' ? 'Invite Link Copied' : 'Copy Client App Link'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
 
                         {/* Document Verification */}
                         <div className="rounded-[24px] bg-white p-5 sm:p-6 ring-1 ring-black/10">
