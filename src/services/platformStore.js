@@ -2,8 +2,18 @@ import { LAWYER } from '../data/legalData.js';
 import { buildUpiUri, validateIndianMobile } from '../utils/bookingHelpers.js';
 
 const STORAGE_KEY = 'aky_legal_platform_v2';
+const PIN_STORAGE_KEY = 'aky_admin_pin_v1';
 
 export const ADMIN_PIN = '4150';
+
+export const COURT_COMPLEXES = [
+  'District & Sessions Court, Rewari',
+  'Civil Judge (Jr. Div.), Rewari',
+  'Family Court, Rewari',
+  'Civil Court, Bawal',
+  'Judicial Complex, Kosli',
+  'SDM / Revenue Court, Rewari',
+];
 
 export const DEMO_PORTAL_CREDENTIALS = {
   ref: 'AKY-415-DEMO',
@@ -645,4 +655,194 @@ export function generateUpiFeeLink({
     upiId,
     note: fullNote,
   };
+}
+
+export function getAdminPin() {
+  const storage = getStorage();
+  if (!storage) return ADMIN_PIN;
+  try {
+    const saved = storage.getItem(PIN_STORAGE_KEY);
+    return saved && /^\d{4,6}$/.test(saved) ? saved : ADMIN_PIN;
+  } catch {
+    return ADMIN_PIN;
+  }
+}
+
+export function setAdminPin(newPin) {
+  const clean = String(newPin || '').replace(/\D/g, '');
+  if (clean.length < 4 || clean.length > 6) {
+    return { ok: false, error: 'PIN must be 4 to 6 digits.' };
+  }
+  const storage = getStorage();
+  if (storage) {
+    try {
+      storage.setItem(PIN_STORAGE_KEY, clean);
+    } catch {
+      return { ok: false, error: 'Unable to save PIN on this device.' };
+    }
+  }
+  return { ok: true, pin: clean };
+}
+
+export function addDirectCase(data, payload) {
+  const id =
+    String(payload.id || '').trim().toUpperCase() ||
+    `AKY-${Math.floor(1000 + Math.random() * 9000)}`;
+  const today = new Date().toISOString().slice(0, 10);
+  const checklistLabels = DEFAULT_DOC_CHECKLIST[payload.practiceAreaId] || [
+    'Aadhaar / ID Proof',
+    'Case Papers / Notice',
+    'Signed Vakalatnama',
+  ];
+
+  const agreedFee = Number(payload.agreedFee || 0);
+  const paidFee = Number(payload.paidFee || 0);
+  const billing = [];
+  if (paidFee > 0) {
+    billing.push({
+      id: `bill-${Date.now()}-1`,
+      label: 'Initial Retainer / Filing Fee',
+      amount: paidFee,
+      status: 'paid',
+      mode: payload.paymentMode || 'Cash',
+      date: today,
+    });
+  }
+  if (agreedFee > paidFee) {
+    billing.push({
+      id: `bill-${Date.now()}-2`,
+      label: 'Remaining Case Fee Balance',
+      amount: agreedFee - paidFee,
+      status: 'pending',
+      mode: 'UPI',
+      date: payload.nextHearingDate || today,
+    });
+  }
+
+  const newCase = {
+    id,
+    clientName: String(payload.clientName || '').trim(),
+    phone: String(payload.phone || '').replace(/\D/g, '').slice(-10),
+    title:
+      String(payload.title || '').trim() ||
+      `${payload.practiceArea || 'Legal'} Matter — ${String(payload.clientName || '').trim()}`,
+    practiceArea: payload.practiceArea || 'Civil Litigation',
+    courtName: payload.courtName || COURT_COMPLEXES[0],
+    courtRoom: String(payload.courtRoom || '').trim() || 'District Court Complex, Rewari',
+    cnrNumber: String(payload.cnrNumber || '').trim() || 'Pending Filing',
+    stage: payload.stage || 'Filed in Court',
+    nextHearingDate: payload.nextHearingDate || today,
+    opposingParty: String(payload.opposingParty || '').trim() || 'To be confirmed',
+    opposingCounsel: String(payload.opposingCounsel || '').trim() || 'Not recorded',
+    latestClientNote:
+      String(payload.notes || '').trim() ||
+      'Case registered in Chamber No. 415 Court Diary.',
+    hearings: [
+      {
+        id: `${id}-hr-1`,
+        date: payload.nextHearingDate || today,
+        courtRoom: String(payload.courtRoom || '').trim() || payload.courtName || COURT_COMPLEXES[0],
+        stage: payload.stage || 'Filed in Court',
+        notes: String(payload.notes || '').trim() || 'Initial hearing date scheduled.',
+      },
+    ],
+    documents: checklistLabels.map((label, idx) => ({
+      id: `${id}-doc-${idx + 1}`,
+      label,
+      status: 'pending',
+      fileName: '',
+      uploadedAt: '',
+    })),
+    billing,
+  };
+
+  const next = {
+    ...data,
+    cases: [newCase, ...(data.cases || []).filter((c) => c.id !== newCase.id)],
+  };
+  savePlatformData(next);
+  return { data: next, created: newCase };
+}
+
+export function deleteCase(data, caseId) {
+  const next = {
+    ...data,
+    cases: (data.cases || []).filter((c) => c.id !== caseId),
+  };
+  savePlatformData(next);
+  return next;
+}
+
+export function addCasePayment(data, caseId, payment) {
+  const amount = Number(payment.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return data;
+  const entry = {
+    id: `bill-${Date.now()}`,
+    label: String(payment.label || '').trim() || 'Stage / Appearance Fee',
+    amount,
+    status: payment.status === 'paid' ? 'paid' : 'pending',
+    mode: payment.mode || 'UPI',
+    date: payment.date || new Date().toISOString().slice(0, 10),
+  };
+  const next = {
+    ...data,
+    cases: (data.cases || []).map((c) =>
+      c.id === caseId ? { ...c, billing: [entry, ...(c.billing || [])] } : c
+    ),
+  };
+  savePlatformData(next);
+  return next;
+}
+
+export function togglePaymentStatus(data, caseId, billId) {
+  const next = {
+    ...data,
+    cases: (data.cases || []).map((c) => {
+      if (c.id !== caseId) return c;
+      return {
+        ...c,
+        billing: (c.billing || []).map((b) =>
+          b.id === billId
+            ? { ...b, status: b.status === 'paid' ? 'pending' : 'paid' }
+            : b
+        ),
+      };
+    }),
+  };
+  savePlatformData(next);
+  return next;
+}
+
+export function exportChamberBackup(data) {
+  return JSON.stringify(
+    {
+      app: 'Chamber 415 — Adv. Ashok Kumar Yadav',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      leads: data.leads || [],
+      cases: data.cases || [],
+    },
+    null,
+    2
+  );
+}
+
+export function importChamberBackup(jsonText) {
+  try {
+    const parsed = JSON.parse(String(jsonText || ''));
+    if (!parsed || !Array.isArray(parsed.leads) || !Array.isArray(parsed.cases)) {
+      return { ok: false, error: 'Invalid backup file format.' };
+    }
+    const next = { leads: parsed.leads, cases: parsed.cases };
+    savePlatformData(next);
+    return { ok: true, data: next };
+  } catch {
+    return { ok: false, error: 'Could not read JSON backup file.' };
+  }
+}
+
+export function clearDemoData() {
+  const empty = { leads: [], cases: [] };
+  savePlatformData(empty);
+  return empty;
 }
