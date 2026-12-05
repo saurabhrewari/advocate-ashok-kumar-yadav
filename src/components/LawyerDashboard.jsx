@@ -55,6 +55,8 @@ import {
   importChamberBackup,
   clearDemoData,
   setCasePortalAccess,
+  getCaseAccessCode,
+  regenerateCaseAccessCode,
   buildClientPortalInviteUrl,
   buildClientAppInviteMessage,
   fetchAdminCloudData,
@@ -483,6 +485,16 @@ export default function LawyerDashboard({ onBack }) {
     const next = verifyDocument(data, selectedCase.id, docId, nextStatus);
     commitData(next);
     showToast(nextStatus === 'verified' ? 'Document verified.' : 'Document marked pending.');
+  };
+
+  const handleRegenerateCode = (caseItem) => {
+    const { data: next, code } = regenerateCaseAccessCode(data, caseItem.id);
+    commitData(next);
+    showToast(
+      isHindi
+        ? `नया क्लाइंट एक्सेस कोड ${code} बनाया गया।`
+        : `New Client Access Code (${code}) generated & synced.`
+    );
   };
 
   const handleToggleClientApp = (caseItem) => {
@@ -1692,35 +1704,53 @@ export default function LawyerDashboard({ onBack }) {
                           </div>
 
                           {selectedCase.portalAppEnabled !== false && (
-                            <div className="flex flex-wrap items-center gap-2 pt-1">
-                              {selectedCase.phone && (
-                                <a
-                                  href={buildClientWhatsAppUrl(
-                                    selectedCase.phone,
-                                    buildClientAppInviteMessage(selectedCase)
-                                  )}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="btn-gold py-2 px-4 text-[12.5px]"
+                            <div className="space-y-3 pt-1">
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/5 px-3.5 py-2.5 ring-1 ring-white/10">
+                                <div className="text-[12.5px]">
+                                  <span className="text-white/60">Private Client Access Code: </span>
+                                  <span className="font-mono font-bold text-gold-light tracking-[0.2em] text-[14px]">
+                                    {getCaseAccessCode(selectedCase)}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRegenerateCode(selectedCase)}
+                                  className="text-[11.5px] font-medium text-white/75 hover:text-white underline underline-offset-4"
                                 >
-                                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                                  {isHindi ? 'WhatsApp पर क्लाइंट ऐप लिंक भेजें' : 'Send Client App Invite (WhatsApp)'}
-                                </a>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  copyText('client-invite', buildClientPortalInviteUrl(selectedCase))
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/15 px-3.5 py-2 text-[12.5px] font-medium text-white transition"
-                              >
-                                {copiedKey === 'client-invite' ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                  Regenerate Code
+                                </button>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                {selectedCase.phone && (
+                                  <a
+                                    href={buildClientWhatsAppUrl(
+                                      selectedCase.phone,
+                                      buildClientAppInviteMessage(selectedCase)
+                                    )}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="btn-gold py-2 px-4 text-[12.5px]"
+                                  >
+                                    <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                                    {isHindi ? 'WhatsApp पर क्लाइंट ऐप लिंक भेजें' : 'Send Client App Invite (WhatsApp)'}
+                                  </a>
                                 )}
-                                {copiedKey === 'client-invite' ? 'Invite Link Copied' : 'Copy Client App Link'}
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    copyText('client-invite', buildClientPortalInviteUrl(selectedCase))
+                                  }
+                                  className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/15 px-3.5 py-2 text-[12.5px] font-medium text-white transition"
+                                >
+                                  {copiedKey === 'client-invite' ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                  )}
+                                  {copiedKey === 'client-invite' ? 'Invite Link Copied' : 'Copy Client App Link'}
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>

@@ -293,6 +293,29 @@ export function declineLead(data, leadId) {
   return next;
 }
 
+export function generateAccessCode() {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+export function getCaseAccessCode(caseObj) {
+  if (caseObj?.accessCode && /^\d{4}$/.test(String(caseObj.accessCode))) {
+    return String(caseObj.accessCode);
+  }
+  return String(caseObj?.phone || '').replace(/\D/g, '').slice(-4);
+}
+
+export function regenerateCaseAccessCode(data, caseId) {
+  const newCode = generateAccessCode();
+  const next = {
+    ...data,
+    cases: (data.cases || []).map((c) =>
+      c.id === caseId ? { ...c, accessCode: newCode } : c
+    ),
+  };
+  savePlatformData(next);
+  return { data: next, code: newCode };
+}
+
 export function convertLeadToCase(data, leadId) {
   const lead = data.leads.find((l) => l.id === leadId);
   if (!lead) return data;
@@ -314,6 +337,7 @@ export function convertLeadToCase(data, leadId) {
     cnrNumber: 'Pending Filing',
     stage: 'Consultation Completed',
     portalAppEnabled: true,
+    accessCode: generateAccessCode(),
     nextHearingDate: lead.date,
     opposingParty: lead.opposingParty || 'To be confirmed',
     opposingCounsel: 'Not yet recorded',
@@ -584,6 +608,7 @@ export function addDirectCase(data, payload) {
     cnrNumber: String(payload.cnrNumber || '').trim() || 'Pending Filing',
     stage: payload.stage || 'Filed in Court',
     portalAppEnabled: payload.portalAppEnabled !== false,
+    accessCode: payload.accessCode || generateAccessCode(),
     nextHearingDate: payload.nextHearingDate || today,
     opposingParty: String(payload.opposingParty || '').trim() || 'To be confirmed',
     opposingCounsel: String(payload.opposingCounsel || '').trim() || 'Not recorded',
@@ -849,6 +874,7 @@ export function buildClientPortalInviteUrl(caseObj, origin = 'https://advashokku
 
 export function buildClientAppInviteMessage(caseObj, origin = 'https://advashokkumaryadav.in') {
   const link = buildClientPortalInviteUrl(caseObj, origin);
+  const code = getCaseAccessCode(caseObj);
   return [
     `Namaste ${caseObj.clientName} ji,`,
     `Your case (${caseObj.id} — ${caseObj.title}) has been registered at Chamber No. 415, District Court Rewari.`,
@@ -856,7 +882,7 @@ export function buildClientAppInviteMessage(caseObj, origin = 'https://advashokk
     `Open & install your private Client Case Tracker App:`,
     link,
     ``,
-    `• Access Code: Last 4 digits of your registered mobile`,
+    `• Private Access Code: ${code}`,
     `• Next Hearing: ${caseObj.nextHearingDate || 'To be updated'}`,
     `• Court: ${caseObj.courtName}`,
     ``,

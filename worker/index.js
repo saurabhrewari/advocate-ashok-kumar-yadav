@@ -210,18 +210,18 @@ export default {
         });
 
         if (matchedCase) {
-          const regLast4 = normalizePhone10(matchedCase.phone).slice(-4);
-          if (regLast4 && code !== regLast4) {
+          const expectedCode =
+            matchedCase.accessCode && /^\d{4}$/.test(String(matchedCase.accessCode))
+              ? String(matchedCase.accessCode)
+              : normalizePhone10(matchedCase.phone).slice(-4);
+          if (expectedCode && code !== expectedCode) {
             return jsonResponse({ ok: false, error: 'code_mismatch' }, 401);
           }
           return jsonResponse({ ok: true, type: 'case', record: matchedCase });
         }
 
-        const matchedLead = data.leads.find((l) => {
-          if (String(l.id || '').toUpperCase() === upper) return true;
-          if (queryPhone.length === 10 && normalizePhone10(l.phone) === queryPhone) return true;
-          return false;
-        });
+        // Pending leads require exact Case Ref ID + last 4 digits of registered mobile (blocks phone-only snooping)
+        const matchedLead = data.leads.find((l) => String(l.id || '').toUpperCase() === upper);
 
         if (matchedLead) {
           const regLast4 = normalizePhone10(matchedLead.phone).slice(-4);
@@ -250,8 +250,11 @@ export default {
         const target = data.cases.find((c) => String(c.id || '').toUpperCase() === caseId);
         if (!target) return jsonResponse({ ok: false, error: 'not_found' }, 404);
 
-        const regLast4 = normalizePhone10(target.phone).slice(-4);
-        if (regLast4 && code !== regLast4) {
+        const expectedCode =
+          target.accessCode && /^\d{4}$/.test(String(target.accessCode))
+            ? String(target.accessCode)
+            : normalizePhone10(target.phone).slice(-4);
+        if (expectedCode && code !== expectedCode) {
           return jsonResponse({ ok: false, error: 'code_mismatch' }, 401);
         }
 

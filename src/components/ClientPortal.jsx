@@ -22,6 +22,7 @@ import {
   CASE_STAGES,
   loadPlatformData,
   findClientCase,
+  getCaseAccessCode,
   uploadClientDocMetadata,
   decodeClientInviteToken,
   upsertInvitedCase,
@@ -180,8 +181,8 @@ export default function ClientPortal({ onBack }) {
     if (cleanOtp.length !== 4) {
       setError(
         isHindi
-          ? 'कृपया अपने पंजीकृत मोबाइल नंबर के अंतिम 4 अंक दर्ज करें।'
-          : 'Please enter the last 4 digits of your registered mobile number.'
+          ? 'कृपया चैंबर 415 द्वारा दिया गया 4 अंकों का एक्सेस कोड दर्ज करें।'
+          : 'Please enter the 4-digit Client Access Code provided by Chamber 415.'
       );
       return;
     }
@@ -209,8 +210,8 @@ export default function ClientPortal({ onBack }) {
     if (cloud.error === 'code_mismatch') {
       setError(
         isHindi
-          ? 'अंतिम 4 अंक मेल नहीं खाते। कृपया पंजीकृत मोबाइल के अंतिम 4 अंक दर्ज करें।'
-          : 'Access code does not match. Enter the last 4 digits of your registered mobile number.'
+          ? 'एक्सेस कोड गलत है। कृपया चैंबर 415 से प्राप्त 4 अंकों का कोड दर्ज करें।'
+          : 'Incorrect Access Code. Please enter the 4-digit code provided by Chamber 415.'
       );
       return;
     }
@@ -221,12 +222,12 @@ export default function ClientPortal({ onBack }) {
 
     const matchedCase = findClientCase(fresh, query);
     if (matchedCase) {
-      const regLast4 = String(matchedCase.phone || '').replace(/\D/g, '').slice(-4);
-      if (regLast4 && cleanOtp !== regLast4) {
+      const expectedCode = getCaseAccessCode(matchedCase);
+      if (expectedCode && cleanOtp !== expectedCode) {
         setError(
           isHindi
-            ? 'अंतिम 4 अंक मेल नहीं खाते। कृपया पंजीकृत मोबाइल के अंतिम 4 अंक दर्ज करें।'
-            : 'Access code does not match. Enter the last 4 digits of your registered mobile number.'
+            ? 'एक्सेस कोड गलत है। कृपया चैंबर 415 से प्राप्त 4 अंकों का कोड दर्ज करें।'
+            : 'Incorrect Access Code. Please enter the 4-digit code provided by Chamber 415.'
         );
         return;
       }
@@ -237,17 +238,14 @@ export default function ClientPortal({ onBack }) {
     }
 
     const upper = query.toUpperCase();
-    const digits = query.replace(/\D/g, '').slice(-10);
-    const matchedLead = (fresh.leads || []).find(
-      (l) => l.id.toUpperCase() === upper || (digits.length === 10 && String(l.phone).endsWith(digits))
-    );
+    const matchedLead = (fresh.leads || []).find((l) => l.id.toUpperCase() === upper);
     if (matchedLead) {
       const regLast4 = String(matchedLead.phone || '').replace(/\D/g, '').slice(-4);
       if (regLast4 && cleanOtp !== regLast4) {
         setError(
           isHindi
-            ? 'अंतिम 4 अंक मेल नहीं खाते। कृपया पंजीकृत मोबाइल के अंतिम 4 अंक दर्ज करें।'
-            : 'Access code does not match. Enter the last 4 digits of your registered mobile number.'
+            ? 'एक्सेस कोड गलत है। कृपया सही 4 अंकों का कोड दर्ज करें।'
+            : 'Incorrect Access Code. Please check your 4-digit code.'
         );
         return;
       }
@@ -425,7 +423,7 @@ export default function ClientPortal({ onBack }) {
                   htmlFor="portal-otp"
                   className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1"
                 >
-                  {isHindi ? 'पंजीकृत मोबाइल के अंतिम 4 अंक' : 'Last 4 Digits of Registered Mobile'}
+                  {isHindi ? '4 अंकों का क्लाइंट एक्सेस कोड' : '4-Digit Client Access Code'}
                 </label>
                 <input
                   id="portal-otp"

@@ -246,7 +246,7 @@ export const TRANSLATIONS = {
       statusUploaded: 'Uploaded',
       statusVerified: 'Verified',
       notFound: 'No matching case found. Please check your Reference ID or mobile number.',
-      signOut: 'Check another case',
+      signOut: 'Sign Out',
     },
     admin: {
       eyebrow: 'Chamber 415 Workspace',
@@ -513,7 +513,7 @@ export const TRANSLATIONS = {
       statusUploaded: 'अपलोड किया गया',
       statusVerified: 'सत्यापित',
       notFound: 'कोई केस नहीं मिला। कृपया अपना रेफ़रेंस नंबर या मोबाइल नंबर जाँचें।',
-      signOut: 'दूसरा केस देखें',
+      signOut: 'लॉग आउट',
     },
     admin: {
       eyebrow: 'चैंबर 415 कार्यक्षेत्र',
