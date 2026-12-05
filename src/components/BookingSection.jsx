@@ -7,11 +7,13 @@ import {
   ChevronDown,
   Smartphone,
   Calendar,
+  CalendarPlus,
   Scale,
   Phone,
   Camera,
 } from 'lucide-react';
 import { LAWYER, PRACTICE_AREAS, TIME_SLOTS } from '../data/legalData';
+import { useLang } from '../context/LangContext';
 import {
   formatLocalDate,
   isSunday,
@@ -26,6 +28,14 @@ import {
   buildUpiUri,
 } from '../utils/bookingHelpers';
 import { useInView } from '../hooks/useInView';
+import { loadPlatformData, createLeadRecord } from '../services/platformStore';
+import { downloadIcsFile } from '../lib/notifications';
+
+const URGENCY_CHOICES = [
+  { id: 'normal', key: 'standard' },
+  { id: 'summons', key: 'notice' },
+  { id: 'urgent', key: 'bail' },
+];
 
 export default function BookingSection({
   consultationMode,
@@ -34,6 +44,9 @@ export default function BookingSection({
   setSelectedCategory,
   bookTrigger = 0,
 }) {
+  const { isHindi, t } = useLang();
+  const bt = t.booking;
+
   const initialBooking = useMemo(() => getNextValidBooking(consultationMode), []);
   const [date, setDate] = useState(initialBooking.date);
   const [slot, setSlot] = useState(initialBooking.slot);
@@ -41,6 +54,8 @@ export default function BookingSection({
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [city, setCity] = useState('');
+  const [opposingParty, setOpposingParty] = useState('');
+  const [urgency, setUrgency] = useState('normal');
   const [note, setNote] = useState('');
   const [utr, setUtr] = useState('');
   const [copied, setCopied] = useState(false);
@@ -57,6 +72,7 @@ export default function BookingSection({
   const isPhone = consultationMode === 'phone';
   const slots = getModeSlots(consultationMode);
   const area = PRACTICE_AREAS.find((a) => a.id === selectedCategory) || PRACTICE_AREAS[0];
+  const areaDisplayTitle = t.practice?.areas?.[area.id]?.title || area.title;
   const slotObj = TIME_SLOTS.find((s) => s.id === slot) || slots[0];
   const minDate = formatLocalDate();
 
@@ -74,7 +90,7 @@ export default function BookingSection({
       setDate(next.date);
       setSlot(next.slot);
       setDateNotice(
-        `${consultationMode === 'phone' ? 'Phone' : 'Chamber'} slots for ${formatDisplayDate(date)} have closed. Moved to ${formatDisplayDate(next.date)}.`
+        `${consultationMode === 'phone' ? bt.tabPhone.split(' ')[0] : bt.tabChamber.split(' ')[0]} ${bt.errors.slotsClosed} ${formatDisplayDate(next.date)}.`
       );
       return;
     }
@@ -93,7 +109,7 @@ export default function BookingSection({
       const next = getNextValidBooking(consultationMode);
       setDate(next.date);
       setSlot(next.slot);
-      setDateNotice('Past dates are unavailable. Selected the next open court day.');
+      setDateNotice(bt.errors.pastDate);
       return;
     }
 
@@ -102,7 +118,7 @@ export default function BookingSection({
       setDate(monday);
       const available = getAvailableSlots(consultationMode, monday);
       if (available.length > 0) setSlot(available[0].id);
-      setDateNotice(`Court is closed on Sundays. Moved to ${formatDisplayDate(monday)}.`);
+      setDateNotice(`${bt.errors.sunday} ${formatDisplayDate(monday)}.`);
       return;
     }
 
@@ -111,7 +127,7 @@ export default function BookingSection({
       const next = getNextValidBooking(consultationMode);
       setDate(next.date);
       setSlot(next.slot);
-      setDateNotice(`Today's slots have closed. Moved to ${formatDisplayDate(next.date)}.`);
+      setDateNotice(`${bt.errors.todayClosed} ${formatDisplayDate(next.date)}.`);
       return;
     }
 
@@ -167,24 +183,29 @@ export default function BookingSection({
     [area.title]
   );
 
+  const urgencyLabelFor = (id) => {
+    const choice = URGENCY_CHOICES.find((u) => u.id === id) || URGENCY_CHOICES[0];
+    return bt.urgency?.[choice.key] || choice.key;
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     setError('');
 
     const trimmedName = name.trim();
     if (trimmedName.length < 2) {
-      setError('Please enter your full name.');
+      setError(bt.errors.name);
       return;
     }
 
     const mobileCheck = validateIndianMobile(phone);
     if (!mobileCheck.valid) {
-      setError('Please enter a valid 10-digit Indian mobile number (starting with 6–9).');
+      setError(bt.errors.phone);
       return;
     }
 
     if (isSunday(date) || isSlotElapsed(slotObj, date)) {
-      setError('This date or slot is no longer available. Please choose an open slot.');
+      setError(bt.errors.slot);
       return;
     }
 
@@ -192,27 +213,57 @@ export default function BookingSection({
     if (isPhone) {
       const utrCheck = validateUpiUtr(utr);
       if (!utrCheck.valid) {
-        setError('Please enter the 12-digit UPI reference / UTR number after paying ₹99.');
+        setError(bt.errors.utr);
         return;
       }
       cleanUtr = utrCheck.normalized;
     }
 
     const ref = `AKY-${Math.floor(1000 + Math.random() * 9000)}`;
+    const trimmedOpposing = opposingParty.trim();
+    const slotText = `${slotObj.label} (${slotObj.time})`;
+    const urgencyEnglish =
+      urgency === 'urgent' ? 'Urgent Bail' : urgency === 'summons' ? 'Court Notice' : 'Standard';
+
+    // Save silently into local platformStore (runs conflict detection for Admin queue only;
+    // never reveals existing client names to public users)
+    try {
+      const currentData = loadPlatformData();
+      createLeadRecord(currentData, {
+        ref,
+        mode: consultationMode,
+        name: trimmedName,
+        phone: mobileCheck.normalized,
+        city: city.trim() || 'Rewari',
+        practiceAreaId: area.id,
+        matter: area.title,
+        opposingParty: trimmedOpposing,
+        urgency,
+        date,
+        slotLabel: slotText,
+        utr: cleanUtr,
+        note: note.trim(),
+      });
+    } catch {
+      /* ignore local storage errors so booking flow never blocks */
+    }
+
     const payload = {
       access_key: 'e6982a43-1fc4-4ef9-9766-5b0306ab6f4b',
       from_name: 'Advocate Ashok Kumar Yadav Website',
-      subject: `New Booking ${ref} – ${isPhone ? '₹99 Phone Callback' : 'Free Chamber 415 Visit'}`,
+      subject: `New Booking ${ref} – ${isPhone ? '₹99 Phone Callback' : 'Free Chamber 415 Visit'} [${urgencyEnglish}]`,
       botcheck: e.target.elements['bot-field']?.value || '',
       'Booking Ref': ref,
       'Consultation Mode': isPhone ? 'Phone advice (callback)' : 'Chamber 415 visit',
       Fee: isPhone ? '₹99' : 'Free',
       'Legal Matter': area.title,
+      Urgency: urgencyEnglish,
       'Preferred Date': date,
-      'Time Slot': `${slotObj.label} (${slotObj.time})`,
+      'Time Slot': slotText,
       'Client Name': trimmedName,
       'Mobile Number': mobileCheck.normalized,
       'City / Village': city.trim() || 'Rewari',
+      'Opposing Party': trimmedOpposing || 'Not specified',
       'UPI Reference (UTR)': cleanUtr,
       'Brief Matter': note.trim() || '—',
     };
@@ -226,9 +277,12 @@ export default function BookingSection({
       name: trimmedName,
       phone: mobileCheck.normalized,
       city: city.trim(),
-      matter: area.title,
+      matter: areaDisplayTitle,
+      matterEn: area.title,
       date,
-      slotLabel: `${slotObj.label} (${slotObj.time})`,
+      slotId: slotObj.id,
+      slotLabel: `${bt.slots?.[slotObj.id] || slotObj.label} (${slotObj.time})`,
+      urgency,
       utr: cleanUtr,
     });
     deliverBooking(payload);
@@ -266,6 +320,8 @@ export default function BookingSection({
     setName('');
     setPhone('');
     setCity('');
+    setOpposingParty('');
+    setUrgency('normal');
     setNote('');
     setUtr('');
     setError('');
@@ -275,8 +331,8 @@ export default function BookingSection({
     <section id="book" ref={sectionRef} className="section bg-paper">
       <div className="max-w-xl mx-auto px-5 sm:px-8">
         <div className={`text-center reveal ${visible ? 'is-visible' : ''}`}>
-          <p className="eyebrow">Appointment</p>
-          <h2 className="headline mt-2">Book in a minute.</h2>
+          <p className="eyebrow">{bt.eyebrow}</p>
+          <h2 className="headline mt-2">{bt.headline}</h2>
         </div>
 
         {/* Segmented control */}
@@ -286,27 +342,27 @@ export default function BookingSection({
           aria-label="Consultation type"
         >
           {[
-            { id: 'chamber', label: 'Chamber · Free' },
-            { id: 'phone', label: 'Phone · ₹99' },
-          ].map((t) => (
+            { id: 'chamber', label: bt.tabChamber },
+            { id: 'phone', label: bt.tabPhone },
+          ].map((tab) => (
             <button
-              key={t.id}
+              key={tab.id}
               type="button"
               role="tab"
-              aria-selected={consultationMode === t.id}
+              aria-selected={consultationMode === tab.id}
               onClick={() => {
-                setConsultationMode(t.id);
+                setConsultationMode(tab.id);
                 setConfirmed(null);
                 setDateNotice('');
                 setError('');
               }}
               className={`py-2.5 rounded-full transition ${
-                consultationMode === t.id
+                consultationMode === tab.id
                   ? 'bg-white text-ink shadow-[0_1px_4px_rgba(0,0,0,0.12)]'
                   : 'text-ink-muted hover:text-ink'
               }`}
             >
-              {t.label}
+              {tab.label}
             </button>
           ))}
         </div>
@@ -334,16 +390,18 @@ export default function BookingSection({
                     </div>
                     <div>
                       <p className="text-[11px] uppercase tracking-[0.14em] text-gold-light font-semibold">
-                        {confirmed.mode === 'phone' ? 'Phone Callback Pass' : 'Chamber 415 Visit Pass'}
+                        {confirmed.mode === 'phone' ? bt.pass.phoneTitle : bt.pass.chamberTitle}
                       </p>
                       <h3 className="text-[22px] font-semibold tracking-tight leading-tight">
-                        Booking confirmed
+                        {bt.pass.confirmed}
                       </h3>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-[11px] text-white/60">Ref</p>
-                    <p className="font-mono text-[14px] font-semibold text-gold-light">{confirmed.ref}</p>
+                    <p className="text-[11px] text-white/60">{bt.pass.ref}</p>
+                    <p className="font-mono text-[14px] font-semibold text-gold-light">
+                      {confirmed.ref}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -352,47 +410,56 @@ export default function BookingSection({
                 {deliveryStatus === 'sending' && (
                   <p className="text-[12.5px] text-ink-muted flex items-center gap-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-gold" aria-hidden="true" />
-                    Notifying Advocate Ashok&apos;s chamber…
+                    {bt.pass.notifying}
                   </p>
                 )}
                 {deliveryStatus === 'sent' && (
                   <p className="text-[12.5px] text-emerald-700 font-medium flex items-center gap-1.5">
                     <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                    Sent to Advocate Ashok&apos;s chamber
+                    {bt.pass.sent}
                   </p>
                 )}
                 {deliveryStatus === 'failed' && (
                   <div className="rounded-xl bg-red-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px] text-red-700">
-                    <span>Network delayed sending.</span>
+                    <span>{bt.pass.failed}</span>
                     <button
                       type="button"
                       onClick={() => lastPayloadRef.current && deliverBooking(lastPayloadRef.current)}
                       className="font-semibold underline underline-offset-2"
                     >
-                      Retry
+                      {bt.pass.retry}
                     </button>
                   </div>
                 )}
+
                 <dl className="grid grid-cols-2 gap-4 text-[14px]">
                   <div>
-                    <dt className="text-[12px] text-ink-faint">Client</dt>
+                    <dt className="text-[12px] text-ink-faint">{bt.pass.client}</dt>
                     <dd className="mt-0.5 font-semibold text-ink">{confirmed.name}</dd>
                   </div>
                   <div>
-                    <dt className="text-[12px] text-ink-faint">Fee</dt>
+                    <dt className="text-[12px] text-ink-faint">{bt.pass.fee}</dt>
                     <dd className="mt-0.5 font-semibold text-gold">
-                      {confirmed.mode === 'phone' ? '₹99 · Paid via UPI' : 'Free · First visit'}
+                      {confirmed.mode === 'phone' ? bt.pass.feePhone : bt.pass.feeChamber}
                     </dd>
                   </div>
                   <div className="col-span-2 sm:col-span-1">
                     <dt className="text-[12px] text-ink-faint flex items-center gap-1">
-                      <Scale className="w-3.5 h-3.5 text-gold" aria-hidden="true" /> Legal matter
+                      <Scale className="w-3.5 h-3.5 text-gold" aria-hidden="true" /> {bt.pass.matter}
                     </dt>
-                    <dd className="mt-0.5 font-medium text-ink">{confirmed.matter}</dd>
+                    <dd className="mt-0.5 font-medium text-ink">
+                      {confirmed.matter}
+                      {confirmed.urgency && confirmed.urgency !== 'normal' && (
+                        <span className="ml-2 inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800">
+                          {urgencyLabelFor(confirmed.urgency)}
+                        </span>
+                      )}
+                    </dd>
                   </div>
                   <div className="col-span-2 sm:col-span-1">
                     <dt className="text-[12px] text-ink-faint flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-gold" aria-hidden="true" /> Date &amp; slot
+                      <Calendar className="w-3.5 h-3.5 text-gold" aria-hidden="true" />{' '}
+                      {bt.pass.dateSlot}
                     </dt>
                     <dd className="mt-0.5 font-medium text-ink">
                       {formatDisplayDate(confirmed.date)} · {confirmed.slotLabel}
@@ -406,10 +473,11 @@ export default function BookingSection({
                       <Phone className="w-4 h-4 text-gold shrink-0 mt-0.5" aria-hidden="true" />
                       <div>
                         <p className="font-medium text-ink">
-                          Callback on <span className="font-mono">+91 {confirmed.phone}</span>
+                          {bt.pass.callbackOn}{' '}
+                          <span className="font-mono">+91 {confirmed.phone}</span>
                         </p>
                         <p className="text-[12.5px] text-ink-faint mt-0.5">
-                          UPI UTR: <span className="font-mono">{confirmed.utr}</span>
+                          {bt.pass.utr}: <span className="font-mono">{confirmed.utr}</span>
                         </p>
                       </div>
                     </div>
@@ -432,14 +500,32 @@ export default function BookingSection({
                   <Camera className="w-4 h-4 text-gold shrink-0" aria-hidden="true" />
                   <span>
                     {confirmed.mode === 'phone'
-                      ? 'Save a screenshot of this pass for your reference.'
-                      : 'Take a screenshot of this pass & bring copies of your case papers.'}
+                      ? bt.pass.screenshotPhone
+                      : bt.pass.screenshotChamber}
                   </span>
                 </div>
               </div>
             </div>
 
             <div className="mt-6 flex flex-col gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadIcsFile({
+                    ref: confirmed.ref,
+                    mode: confirmed.mode,
+                    matter: confirmed.matterEn || confirmed.matter,
+                    date: confirmed.date,
+                    slotId: confirmed.slotId,
+                    clientName: confirmed.name,
+                  })
+                }
+                className="btn-gold py-3.5"
+              >
+                <CalendarPlus className="w-4 h-4" aria-hidden="true" />
+                {bt.pass.addToCalendar}
+              </button>
+
               {confirmed.mode !== 'phone' && (
                 <a
                   href={LAWYER.mapsUrl}
@@ -447,11 +533,11 @@ export default function BookingSection({
                   rel="noopener noreferrer"
                   className="btn-primary py-3.5"
                 >
-                  <MapPin className="w-4 h-4" aria-hidden="true" /> Get directions to Chamber 415
+                  <MapPin className="w-4 h-4" aria-hidden="true" /> {bt.pass.getDirections}
                 </a>
               )}
               <button type="button" onClick={reset} className="btn-ghost justify-center py-2">
-                Book another appointment
+                {bt.pass.bookAnother}
               </button>
             </div>
           </div>
@@ -470,8 +556,11 @@ export default function BookingSection({
             </p>
 
             <div>
-              <label htmlFor="booking-matter" className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1">
-                Legal matter
+              <label
+                htmlFor="booking-matter"
+                className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1"
+              >
+                {bt.matterLabel}
               </label>
               <div className="relative">
                 <select
@@ -480,11 +569,14 @@ export default function BookingSection({
                   onChange={(e) => setSelectedCategory(e.target.value)}
                   className="field appearance-none pr-11 cursor-pointer"
                 >
-                  {PRACTICE_AREAS.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.title} — {a.hi}
-                    </option>
-                  ))}
+                  {PRACTICE_AREAS.map((a) => {
+                    const tr = t.practice?.areas?.[a.id];
+                    return (
+                      <option key={a.id} value={a.id}>
+                        {tr ? `${tr.title} — ${tr.secondary}` : `${a.title} — ${a.hi}`}
+                      </option>
+                    );
+                  })}
                 </select>
                 <ChevronDown
                   className="w-4 h-4 text-ink-faint pointer-events-none absolute right-4 top-1/2 -translate-y-1/2"
@@ -494,8 +586,11 @@ export default function BookingSection({
             </div>
 
             <div>
-              <label htmlFor="booking-date" className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1">
-                Preferred date (Mon – Sat)
+              <label
+                htmlFor="booking-date"
+                className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1"
+              >
+                {bt.dateLabel}
               </label>
               <input
                 id="booking-date"
@@ -514,12 +609,12 @@ export default function BookingSection({
 
             <div>
               <span className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1">
-                Time slot
+                {bt.slotLabel}
               </span>
               <div
                 className={`grid gap-2 ${slots.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}
                 role="group"
-                aria-label="Preferred time slot"
+                aria-label={bt.slotLabel}
               >
                 {slots.map((s) => {
                   const elapsed = isSlotElapsed(s, date);
@@ -540,7 +635,7 @@ export default function BookingSection({
                       }`}
                     >
                       <span className="block text-[12px] opacity-80">
-                        {elapsed ? 'Closed' : s.label}
+                        {elapsed ? bt.slotClosed : bt.slots?.[s.id] || s.label}
                       </span>
                       <span className="block text-[15px] font-medium">{s.time}</span>
                     </button>
@@ -549,24 +644,63 @@ export default function BookingSection({
               </div>
             </div>
 
+            {/* Urgency Tag Selector */}
             <div>
-              <label htmlFor="booking-name" className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1">
-                Your name
+              <span className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1">
+                {bt.urgencyLabel}
+              </span>
+              <div
+                className="grid grid-cols-3 gap-2"
+                role="group"
+                aria-label={bt.urgencyLabel}
+              >
+                {URGENCY_CHOICES.map((u) => {
+                  const active = urgency === u.id;
+                  return (
+                    <button
+                      key={u.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setUrgency(u.id)}
+                      className={`rounded-2xl py-2.5 px-2 text-[13px] font-medium transition ${
+                        active
+                          ? u.id === 'urgent'
+                            ? 'bg-red-700 text-white shadow-sm'
+                            : 'bg-ink text-white shadow-sm'
+                          : 'bg-paper-soft text-ink-soft hover:bg-black/[0.06]'
+                      }`}
+                    >
+                      {bt.urgency?.[u.key]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="booking-name"
+                className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1"
+              >
+                {bt.nameLabel}
               </label>
               <input
                 id="booking-name"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Full name"
+                placeholder={bt.namePlaceholder}
                 autoComplete="name"
                 className="field"
               />
             </div>
 
             <div>
-              <label htmlFor="booking-phone" className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1">
-                Mobile number
+              <label
+                htmlFor="booking-phone"
+                className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1"
+              >
+                {bt.phoneLabel}
               </label>
               <input
                 id="booking-phone"
@@ -576,36 +710,63 @@ export default function BookingSection({
                 maxLength={18}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="10-digit mobile number"
+                placeholder={bt.phonePlaceholder}
                 autoComplete="tel-national"
                 className="field"
               />
             </div>
 
-            <div>
-              <label htmlFor="booking-city" className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1">
-                City or village <span className="text-ink-faint font-normal">(optional)</span>
-              </label>
-              <input
-                id="booking-city"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                placeholder="e.g. Rewari, Bawal, Kosli"
-                autoComplete="address-level2"
-                className="field"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="booking-city"
+                  className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1"
+                >
+                  {bt.cityLabel}{' '}
+                  <span className="text-ink-faint font-normal">{bt.optional}</span>
+                </label>
+                <input
+                  id="booking-city"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder={bt.cityPlaceholder}
+                  autoComplete="address-level2"
+                  className="field"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="booking-opposing"
+                  className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1"
+                >
+                  {bt.opposingPartyLabel}{' '}
+                  <span className="text-ink-faint font-normal">{bt.optional}</span>
+                </label>
+                <input
+                  id="booking-opposing"
+                  value={opposingParty}
+                  onChange={(e) => setOpposingParty(e.target.value)}
+                  placeholder={bt.opposingPartyPlaceholder}
+                  className="field"
+                />
+              </div>
             </div>
 
             <div>
-              <label htmlFor="booking-note" className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1">
-                Brief note <span className="text-ink-faint font-normal">(optional)</span>
+              <label
+                htmlFor="booking-note"
+                className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1"
+              >
+                {bt.noteLabel}{' '}
+                <span className="text-ink-faint font-normal">{bt.optional}</span>
               </label>
               <textarea
                 id="booking-note"
                 rows={2}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="A short line about your matter"
+                placeholder={bt.notePlaceholder}
                 className="field resize-none"
               />
             </div>
@@ -614,7 +775,9 @@ export default function BookingSection({
               <div className="rounded-3xl bg-paper-soft p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <span className="text-[15px] font-semibold text-ink block">Pay ₹99 by UPI</span>
+                    <span className="text-[15px] font-semibold text-ink block">
+                      {bt.upiTitle}
+                    </span>
                     <p className="mt-0.5 text-[13.5px] text-ink-muted font-mono break-all">
                       {LAWYER.upiId}
                     </p>
@@ -629,7 +792,7 @@ export default function BookingSection({
                     ) : (
                       <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                     )}
-                    {copied ? 'Copied' : 'Copy ID'}
+                    {copied ? bt.copied : bt.copyId}
                   </button>
                 </div>
 
@@ -638,19 +801,22 @@ export default function BookingSection({
                   className="w-full min-h-[44px] rounded-2xl bg-white ring-1 ring-gold/30 px-4 py-2.5 text-[14px] font-medium text-gold inline-flex items-center justify-center gap-2 hover:bg-gold-soft transition active:scale-[0.98]"
                 >
                   <Smartphone className="w-4 h-4" aria-hidden="true" />
-                  Pay ₹99 in UPI app (GPay / PhonePe / Paytm)
+                  {bt.payUpiApp}
                 </a>
 
                 <div>
-                  <label htmlFor="booking-utr" className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1">
-                    12-digit UPI reference (UTR)
+                  <label
+                    htmlFor="booking-utr"
+                    className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1"
+                  >
+                    {bt.utrLabel}
                   </label>
                   <input
                     id="booking-utr"
                     required={isPhone}
                     value={utr}
                     onChange={(e) => setUtr(e.target.value.replace(/[^\d\s]/g, '').slice(0, 16))}
-                    placeholder="e.g. 432198765432"
+                    placeholder={bt.utrPlaceholder}
                     inputMode="numeric"
                     className="field bg-white"
                   />
@@ -659,7 +825,10 @@ export default function BookingSection({
             )}
 
             {error && (
-              <p role="alert" className="text-[14px] font-medium text-red-700 text-center bg-red-50 rounded-2xl px-4 py-3">
+              <p
+                role="alert"
+                className="text-[14px] font-medium text-red-700 text-center bg-red-50 rounded-2xl px-4 py-3"
+              >
                 {error}
               </p>
             )}
@@ -670,10 +839,10 @@ export default function BookingSection({
               className={`${isPhone ? 'btn-gold' : 'btn-primary'} w-full py-4 disabled:opacity-60`}
             >
               {sending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : null}
-              {sending ? 'Sending…' : isPhone ? 'Request callback' : 'Confirm visit'}
+              {sending ? bt.sending : isPhone ? bt.submitCall : bt.submitVisit}
             </button>
 
-            <p className="text-center text-[12.5px] text-ink-faint">Your details stay private.</p>
+            <p className="text-center text-[12.5px] text-ink-faint">{bt.privacyNote}</p>
           </form>
         )}
       </div>

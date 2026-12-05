@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { LangProvider } from './context/LangContext';
 import BCIDisclaimerModal from './components/BCIDisclaimerModal';
 import Header from './components/Header';
 import HeroSection from './components/HeroSection';
@@ -9,8 +10,19 @@ import AboutSection from './components/AboutSection';
 import ChamberLocation from './components/ChamberLocation';
 import FAQSection from './components/FAQSection';
 import Footer from './components/Footer';
+import ClientPortal from './components/ClientPortal';
+import LawyerDashboard from './components/LawyerDashboard';
 
-export default function App() {
+function readRouteFromHash() {
+  if (typeof window === 'undefined') return 'home';
+  const h = window.location.hash.replace(/^#\/?/, '').toLowerCase().trim();
+  if (h === 'portal') return 'portal';
+  if (h === 'admin') return 'admin';
+  return 'home';
+}
+
+function AppContent() {
+  const [route, setRoute] = useState(readRouteFromHash);
   const [agreed, setAgreed] = useState(() => {
     try {
       return sessionStorage.getItem('bci_agreed') === 'true';
@@ -24,6 +36,22 @@ export default function App() {
   const [bookInView, setBookInView] = useState(false);
 
   useEffect(() => {
+    const syncRoute = () => {
+      const next = readRouteFromHash();
+      setRoute(next);
+      if (next === 'portal' || next === 'admin') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    };
+    window.addEventListener('hashchange', syncRoute);
+    return () => window.removeEventListener('hashchange', syncRoute);
+  }, []);
+
+  useEffect(() => {
+    if (route !== 'home') {
+      setBookInView(false);
+      return;
+    }
     const bookEl = document.getElementById('book');
     if (!bookEl || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
@@ -32,6 +60,16 @@ export default function App() {
     );
     observer.observe(bookEl);
     return () => observer.disconnect();
+  }, [route]);
+
+  const goHome = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      if (window.location.hash) {
+        window.history.pushState(null, '', window.location.pathname + window.location.search);
+      }
+      setRoute('home');
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }, []);
 
   const agree = () => {
@@ -43,7 +81,8 @@ export default function App() {
     }
   };
 
-  const goBook = () => document.getElementById('book')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const goBook = () =>
+    document.getElementById('book')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   const selectMode = (m) => {
     setMode(m);
@@ -56,6 +95,14 @@ export default function App() {
     setBookTrigger((n) => n + 1);
     goBook();
   };
+
+  if (route === 'portal') {
+    return <ClientPortal onBack={goHome} />;
+  }
+
+  if (route === 'admin') {
+    return <LawyerDashboard onBack={goHome} />;
+  }
 
   return (
     <>
@@ -78,5 +125,13 @@ export default function App() {
       </main>
       <Footer onQuickBook={selectMode} showMobileBar={agreed && !bookInView} />
     </>
+  );
+}
+
+export default function App() {
+  return (
+    <LangProvider>
+      <AppContent />
+    </LangProvider>
   );
 }
