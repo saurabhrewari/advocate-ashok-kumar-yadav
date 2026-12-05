@@ -843,8 +843,8 @@ export function upsertInvitedCase(data, invitedCase) {
 }
 
 export function buildClientPortalInviteUrl(caseObj, origin = 'https://advashokkumaryadav.in') {
-  const token = encodeClientInviteToken(caseObj);
-  return `${origin}/#p=${token}`;
+  if (!caseObj || !caseObj.id) return `${origin}/#portal`;
+  return `${origin}/#p=${encodeURIComponent(caseObj.id)}`;
 }
 
 export function buildClientAppInviteMessage(caseObj, origin = 'https://advashokkumaryadav.in') {
@@ -853,13 +853,159 @@ export function buildClientAppInviteMessage(caseObj, origin = 'https://advashokk
     `Namaste ${caseObj.clientName} ji,`,
     `Your case (${caseObj.id} — ${caseObj.title}) has been registered at Chamber No. 415, District Court Rewari.`,
     ``,
-    `You can now open & install your private Client Case Tracker App here:`,
+    `Open & install your private Client Case Tracker App:`,
     link,
     ``,
+    `• Access Code: Last 4 digits of your registered mobile`,
     `• Next Hearing: ${caseObj.nextHearingDate || 'To be updated'}`,
     `• Court: ${caseObj.courtName}`,
-    `• Access Code (if asked): Last 4 digits of your registered mobile`,
     ``,
     `— ${LAWYER.name}`,
   ].join('\n');
+}
+
+/* ==================== CLOUDFLARE KV CLOUD SYNC HELPERS ==================== */
+
+export async function fetchAdminCloudData(pin) {
+  try {
+    const res = await fetch('/api/admin/data', {
+      method: 'GET',
+      headers: { 'X-Chamber-Pin': String(pin || '').trim() },
+      cache: 'no-store',
+    });
+    if (res.status === 401) {
+      return { ok: false, status: 401, error: 'Invalid PIN' };
+    }
+    if (!res.ok) {
+      return { ok: false, status: res.status, offline: true };
+    }
+    const json = await res.json();
+    if (!json || !json.ok) return { ok: false, status: res.status, offline: true };
+    return {
+      ok: true,
+      status: 200,
+      data: {
+        leads: Array.isArray(json.leads) ? json.leads : [],
+        cases: Array.isArray(json.cases) ? json.cases : [],
+      },
+      updatedAt: json.updatedAt || null,
+    };
+  } catch {
+    return { ok: false, status: 0, offline: true };
+  }
+}
+
+export async function syncAdminCloudData(pin, data) {
+  if (!pin) return { ok: false, offline: true };
+  try {
+    const res = await fetch('/api/admin/data', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Chamber-Pin': String(pin).trim(),
+      },
+      body: JSON.stringify({
+        leads: Array.isArray(data?.leads) ? data.leads : [],
+        cases: Array.isArray(data?.cases) ? data.cases : [],
+      }),
+      keepalive: true,
+    });
+    if (!res.ok) return { ok: false, status: res.status };
+    const json = await res.json().catch(() => ({ ok: true }));
+    return { ok: Boolean(json.ok), updatedAt: json.updatedAt || null };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function changeAdminCloudPin(currentPin, newPin) {
+  try {
+    const res = await fetch('/api/admin/pin', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Chamber-Pin': String(currentPin || '').trim(),
+      },
+      body: JSON.stringify({ newPin }),
+    });
+    if (!res.ok) return { ok: false, status: res.status };
+    return { ok: true };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export function submitLeadToCloud(payload) {
+  try {
+    return fetch('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
+}
+
+export async function lookupPortalCloud(identifier, code) {
+  try {
+    const res = await fetch('/api/portal/lookup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, code }),
+      cache: 'no-store',
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.ok) {
+      return { ok: true, type: json.type, record: json.record };
+    }
+    if (res.status === 401 && json?.error === 'code_mismatch') {
+      return { ok: false, error: 'code_mismatch' };
+    }
+    if (res.status === 404) {
+      return { ok: false, error: 'not_found' };
+    }
+    return { ok: false, offline: true };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function uploadPortalDocCloud({ caseId, code, docId, fileName, customLabel = '' }) {
+  try {
+    const res = await fetch('/api/portal/doc', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ caseId, code, docId, fileName, customLabel }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.ok) {
+      return { ok: true, record: json.record };
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export function mergeCloudAndLocalData(cloudData, localData) {
+  const cloudCases = Array.isArray(cloudData?.cases) ? cloudData.cases : [];
+  const localCases = Array.isArray(localData?.cases) ? localData.cases : [];
+  const cloudLeads = Array.isArray(cloudData?.leads) ? cloudData.leads : [];
+  const localLeads = Array.isArray(localData?.leads) ? localData.leads : [];
+
+  const cloudCaseIds = new Set(cloudCases.map((c) => c.id));
+  const cloudLeadIds = new Set(cloudLeads.map((l) => l.id));
+
+  const extraLocalCases = localCases.filter((c) => !cloudCaseIds.has(c.id));
+  const extraLocalLeads = localLeads.filter((l) => !cloudLeadIds.has(l.id));
+
+  return {
+    merged: {
+      cases: [...cloudCases, ...extraLocalCases],
+      leads: [...cloudLeads, ...extraLocalLeads],
+    },
+    hadLocalOnlyItems: extraLocalCases.length > 0 || extraLocalLeads.length > 0,
+  };
 }

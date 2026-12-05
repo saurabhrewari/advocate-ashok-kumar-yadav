@@ -25,6 +25,8 @@ import {
   uploadClientDocMetadata,
   decodeClientInviteToken,
   upsertInvitedCase,
+  lookupPortalCloud,
+  uploadPortalDocCloud,
 } from '../services/platformStore';
 
 export default function ClientPortal({ onBack }) {
@@ -40,6 +42,8 @@ export default function ClientPortal({ onBack }) {
   const [customDocLabel, setCustomDocLabel] = useState('');
   const [customDocFile, setCustomDocFile] = useState('');
   const [uploadNotice, setUploadNotice] = useState('');
+  const [lookingUp, setLookingUp] = useState(false);
+  const [verifiedCode, setVerifiedCode] = useState('');
 
   // PWA install state (unlocked ONLY for admin-accepted cases with portalAppEnabled !== false)
   const [installPrompt, setInstallPrompt] = useState(() =>
@@ -58,13 +62,13 @@ export default function ClientPortal({ onBack }) {
     return /iphone|ipad|ipod/i.test(navigator.userAgent);
   }, []);
 
-  // Auto-unlock accepted case from Admin WhatsApp Invite link (#p=... or #portal?invite=...)
+  // Handle short #p=AKY-XXXX link (pre-fills Case Ref) OR legacy #p=<token> / #portal?invite=<token>
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const rawHash = (window.location.hash || '').replace(/^#\/?/, '');
     let token = '';
     if (rawHash.startsWith('p=')) {
-      token = rawHash.slice(2);
+      token = decodeURIComponent(rawHash.slice(2));
     } else {
       const qIdx = rawHash.indexOf('?');
       if (qIdx !== -1) {
@@ -73,6 +77,18 @@ export default function ClientPortal({ onBack }) {
       }
     }
     if (!token) return;
+
+    // Short case ID format (e.g. #p=AKY-1024)
+    if (/^AKY-[A-Z0-9-]+$/i.test(token.trim())) {
+      setIdentifier(token.trim().toUpperCase());
+      try {
+        window.history.replaceState(null, '', `${window.location.pathname}#portal`);
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+
     const invited = decodeClientInviteToken(token);
     if (invited) {
       const next = upsertInvitedCase(loadPlatformData(), invited);
@@ -146,7 +162,7 @@ export default function ClientPortal({ onBack }) {
     }
   };
 
-  const handleLookup = (e) => {
+  const handleLookup = async (e) => {
     e.preventDefault();
     setError('');
     const query = identifier.trim();
@@ -170,6 +186,36 @@ export default function ClientPortal({ onBack }) {
       return;
     }
 
+    setLookingUp(true);
+    const cloud = await lookupPortalCloud(query, cleanOtp);
+    setLookingUp(false);
+
+    if (cloud.ok && cloud.type === 'case' && cloud.record) {
+      const next = upsertInvitedCase(loadPlatformData(), cloud.record);
+      setData(next);
+      setActiveCaseId(cloud.record.id);
+      setActiveLeadOnly(null);
+      setVerifiedCode(cleanOtp);
+      return;
+    }
+
+    if (cloud.ok && cloud.type === 'lead' && cloud.record) {
+      setActiveCaseId(null);
+      setActiveLeadOnly(cloud.record);
+      setVerifiedCode(cleanOtp);
+      return;
+    }
+
+    if (cloud.error === 'code_mismatch') {
+      setError(
+        isHindi
+          ? 'अंतिम 4 अंक मेल नहीं खाते। कृपया पंजीकृत मोबाइल के अंतिम 4 अंक दर्ज करें।'
+          : 'Access code does not match. Enter the last 4 digits of your registered mobile number.'
+      );
+      return;
+    }
+
+    // Fallback to local offline device cache (works offline in courtrooms or localhost)
     const fresh = loadPlatformData();
     setData(fresh);
 
@@ -186,10 +232,10 @@ export default function ClientPortal({ onBack }) {
       }
       setActiveCaseId(matchedCase.id);
       setActiveLeadOnly(null);
+      setVerifiedCode(cleanOtp);
       return;
     }
 
-    // Also allow lookup of a recently booked consultation lead by Ref or Mobile
     const upper = query.toUpperCase();
     const digits = query.replace(/\D/g, '').slice(-10);
     const matchedLead = (fresh.leads || []).find(
@@ -207,16 +253,21 @@ export default function ClientPortal({ onBack }) {
       }
       setActiveCaseId(null);
       setActiveLeadOnly(matchedLead);
+      setVerifiedCode(cleanOtp);
       return;
     }
 
     setError(pt.notFound);
   };
 
-  const handleFileAttach = (docId, fileObj) => {
+  const handleFileAttach = async (docId, fileObj) => {
     if (!activeCase || !fileObj) return;
     const next = uploadClientDocMetadata(data, activeCase.id, docId, fileObj.name);
     setData(next);
+    const code = verifiedCode || String(activeCase.phone || '').replace(/\D/g, '').slice(-4);
+    if (code.length === 4) {
+      uploadPortalDocCloud({ caseId: activeCase.id, code, docId, fileName: fileObj.name });
+    }
     setUploadNotice(
       isHindi
         ? `"${fileObj.name}" दस्तावेज़ सूची में दर्ज हो गया।`
@@ -225,17 +276,23 @@ export default function ClientPortal({ onBack }) {
     setTimeout(() => setUploadNotice(''), 3500);
   };
 
-  const handleCustomDocAdd = (e) => {
+  const handleCustomDocAdd = async (e) => {
     e.preventDefault();
     if (!activeCase || !customDocFile.trim()) return;
-    const next = uploadClientDocMetadata(
-      data,
-      activeCase.id,
-      null,
-      customDocFile.trim(),
-      customDocLabel.trim()
-    );
+    const cleanFile = customDocFile.trim();
+    const cleanLabel = customDocLabel.trim();
+    const next = uploadClientDocMetadata(data, activeCase.id, null, cleanFile, cleanLabel);
     setData(next);
+    const code = verifiedCode || String(activeCase.phone || '').replace(/\D/g, '').slice(-4);
+    if (code.length === 4) {
+      uploadPortalDocCloud({
+        caseId: activeCase.id,
+        code,
+        docId: null,
+        fileName: cleanFile,
+        customLabel: cleanLabel,
+      });
+    }
     setCustomDocLabel('');
     setCustomDocFile('');
     setUploadNotice(
@@ -391,9 +448,9 @@ export default function ClientPortal({ onBack }) {
                 </p>
               )}
 
-              <button type="submit" className="btn-primary w-full py-3.5">
+              <button type="submit" disabled={lookingUp} className="btn-primary w-full py-3.5 disabled:opacity-60">
                 <Lock className="w-4 h-4" aria-hidden="true" />
-                {pt.lookupBtn}
+                {lookingUp ? (isHindi ? 'खोज रहे हैं...' : 'Checking Cloud...') : pt.lookupBtn}
               </button>
             </form>
 

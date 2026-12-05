@@ -26,6 +26,8 @@ import {
   IndianRupee,
   KeyRound,
   RotateCcw,
+  Cloud,
+  RefreshCw,
 } from 'lucide-react';
 import { useLang } from '../context/LangContext';
 import { LAWYER, PRACTICE_AREAS } from '../data/legalData';
@@ -38,6 +40,7 @@ import {
   setAdminPin,
   detectConflict,
   loadPlatformData,
+  savePlatformData,
   convertLeadToCase,
   declineLead,
   addDirectCase,
@@ -54,6 +57,10 @@ import {
   setCasePortalAccess,
   buildClientPortalInviteUrl,
   buildClientAppInviteMessage,
+  fetchAdminCloudData,
+  syncAdminCloudData,
+  changeAdminCloudPin,
+  mergeCloudAndLocalData,
 } from '../services/platformStore';
 import {
   buildCaseUpdateMessage,
@@ -62,6 +69,7 @@ import {
 } from '../lib/notifications';
 
 const PIN_SESSION_KEY = 'aky_admin_unlocked';
+const PIN_SESSION_VAL_KEY = 'aky_admin_session_pin';
 
 function addDaysISO(iso, days) {
   const [y, m, d] = iso.split('-').map(Number);
@@ -82,8 +90,17 @@ export default function LawyerDashboard({ onBack }) {
       return false;
     }
   });
+  const [activePin, setActivePin] = useState(() => {
+    try {
+      return sessionStorage.getItem(PIN_SESSION_VAL_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [unlocking, setUnlocking] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState('idle'); // 'idle' | 'syncing' | 'synced' | 'offline'
 
   // PWA install & offline state
   const [installPrompt, setInstallPrompt] = useState(() =>
@@ -245,13 +262,91 @@ export default function LawyerDashboard({ onBack }) {
     }
   };
 
-  const handleUnlock = (e) => {
+  const pullFromCloud = async (pinToUse, silent = false) => {
+    if (!pinToUse) return;
+    setCloudStatus('syncing');
+    const res = await fetchAdminCloudData(pinToUse);
+    if (res.ok && res.data) {
+      const localNow = loadPlatformData();
+      const { merged, hadLocalOnlyItems } = mergeCloudAndLocalData(res.data, localNow);
+      savePlatformData(merged);
+      setData(merged);
+      setSelectedCaseId((prev) => prev || merged.cases[0]?.id || '');
+      if (hadLocalOnlyItems) {
+        await syncAdminCloudData(pinToUse, merged);
+      }
+      setCloudStatus('synced');
+      if (!silent) showToast(isHindi ? 'क्लाउड डेटा सिंक हो गया।' : 'Synced with Cloudflare Cloud.');
+    } else if (res.offline) {
+      setCloudStatus('offline');
+    }
+  };
+
+  // Auto-pull cloud data if session is already unlocked on reload
+  useEffect(() => {
+    if (unlocked && activePin) {
+      pullFromCloud(activePin, true);
+    }
+  }, [unlocked, activePin]);
+
+  const commitData = (next) => {
+    setData(next);
+    if (activePin) {
+      setCloudStatus('syncing');
+      syncAdminCloudData(activePin, next).then((r) => {
+        setCloudStatus(r.ok ? 'synced' : 'offline');
+      });
+    }
+  };
+
+  const handleUnlock = async (e) => {
     e.preventDefault();
-    if (pinInput.trim() === getAdminPin()) {
+    const entered = pinInput.trim();
+    if (entered.length < 4) {
+      setPinError(isHindi ? 'कृपया 4-6 अंकों का पिन दर्ज करें।' : 'Please enter your 4–6 digit Chamber PIN.');
+      return;
+    }
+
+    setUnlocking(true);
+    setPinError('');
+    const cloud = await fetchAdminCloudData(entered);
+    setUnlocking(false);
+
+    if (cloud.ok && cloud.data) {
+      const localNow = loadPlatformData();
+      const { merged, hadLocalOnlyItems } = mergeCloudAndLocalData(cloud.data, localNow);
+      savePlatformData(merged);
+      setAdminPin(entered);
+      setData(merged);
+      setSelectedCaseId(merged.cases[0]?.id || '');
+      setActivePin(entered);
       setUnlocked(true);
-      setPinError('');
+      setCloudStatus('synced');
       try {
         sessionStorage.setItem(PIN_SESSION_KEY, 'true');
+        sessionStorage.setItem(PIN_SESSION_VAL_KEY, entered);
+      } catch {
+        /* ignore */
+      }
+      if (hadLocalOnlyItems) {
+        syncAdminCloudData(entered, merged);
+      }
+      return;
+    }
+
+    if (cloud.status === 401) {
+      setPinError(isHindi ? 'गलत पिन। कृपया पुनः प्रयास करें।' : 'Incorrect Chamber PIN.');
+      return;
+    }
+
+    // Offline fallback (courtroom with no internet)
+    if (entered === getAdminPin()) {
+      setUnlocked(true);
+      setActivePin(entered);
+      setCloudStatus('offline');
+      try {
+        sessionStorage.setItem(PIN_SESSION_KEY, 'true');
+        sessionStorage.setItem(PIN_SESSION_VAL_KEY, entered);
       } catch {
         /* ignore */
       }
@@ -263,9 +358,11 @@ export default function LawyerDashboard({ onBack }) {
 
   const handleLock = () => {
     setUnlocked(false);
+    setActivePin('');
     setPinInput('');
     try {
       sessionStorage.removeItem(PIN_SESSION_KEY);
+      sessionStorage.removeItem(PIN_SESSION_VAL_KEY);
     } catch {
       /* ignore */
     }
@@ -297,7 +394,7 @@ export default function LawyerDashboard({ onBack }) {
       paidFee: ncPaidFee,
       notes: ncNotes,
     });
-    setData(next);
+    commitData(next);
     setSelectedCaseId(created.id);
     setShowNewCaseForm(false);
     setNcClient('');
@@ -321,7 +418,7 @@ export default function LawyerDashboard({ onBack }) {
       stage: 'Next Hearing Date',
       notes: adjournNote.trim() || `Next date fixed: ${formatDisplayDate(adjournDate)}`,
     });
-    setData(next);
+    commitData(next);
     setAdjournCaseId('');
     setAdjournDate('');
     setAdjournNote('');
@@ -334,7 +431,7 @@ export default function LawyerDashboard({ onBack }) {
 
   const handleConvertLead = (leadId) => {
     const next = convertLeadToCase(data, leadId);
-    setData(next);
+    commitData(next);
     setSelectedCaseId(leadId);
     setActiveTab('cases');
     showToast(isHindi ? 'लीड सक्रिय केस में बदल दी गई।' : `Lead ${leadId} converted to active case.`);
@@ -342,7 +439,7 @@ export default function LawyerDashboard({ onBack }) {
 
   const handleDeclineLead = (leadId) => {
     const next = declineLead(data, leadId);
-    setData(next);
+    commitData(next);
     showToast(isHindi ? 'लीड अस्वीकृत चिह्नित की गई।' : `Lead ${leadId} marked declined.`);
   };
 
@@ -358,7 +455,7 @@ export default function LawyerDashboard({ onBack }) {
       opposingCounsel: counselVal,
       latestClientNote: noteVal,
     });
-    setData(next);
+    commitData(next);
     showToast(isHindi ? 'केस अपडेट सेव हो गया।' : 'Case stage & hearing details updated.');
   };
 
@@ -370,13 +467,13 @@ export default function LawyerDashboard({ onBack }) {
       stage: stageVal || selectedCase.stage,
       notes: noteVal || 'Next date fixed.',
     });
-    setData(next);
+    commitData(next);
     showToast(isHindi ? 'नई पेशी तारीख़ जोड़ी गई।' : 'Hearing entry added to timeline.');
   };
 
   const handleDeleteCase = (caseId) => {
     const next = deleteCase(data, caseId);
-    setData(next);
+    commitData(next);
     setSelectedCaseId(next.cases[0]?.id || '');
     showToast(isHindi ? 'केस हटाया गया।' : `Case ${caseId} removed.`);
   };
@@ -384,14 +481,14 @@ export default function LawyerDashboard({ onBack }) {
   const handleVerifyDoc = (docId, nextStatus) => {
     if (!selectedCase) return;
     const next = verifyDocument(data, selectedCase.id, docId, nextStatus);
-    setData(next);
+    commitData(next);
     showToast(nextStatus === 'verified' ? 'Document verified.' : 'Document marked pending.');
   };
 
   const handleToggleClientApp = (caseItem) => {
     const nextEnabled = caseItem.portalAppEnabled === false;
     const next = setCasePortalAccess(data, caseItem.id, nextEnabled);
-    setData(next);
+    commitData(next);
     showToast(
       nextEnabled
         ? isHindi
@@ -422,13 +519,13 @@ export default function LawyerDashboard({ onBack }) {
       mode: feeMode,
       date: todayISO,
     });
-    setData(next);
+    commitData(next);
     showToast(isHindi ? 'फ़ीस लेजर में दर्ज की गई।' : `₹${feeAmount} recorded in fee ledger.`);
   };
 
   const handleTogglePayment = (caseId, billId) => {
     const next = togglePaymentStatus(data, caseId, billId);
-    setData(next);
+    commitData(next);
     showToast(isHindi ? 'भुगतान स्थिति अपडेट हुई।' : 'Payment status updated.');
   };
 
@@ -464,9 +561,9 @@ export default function LawyerDashboard({ onBack }) {
     reader.onload = () => {
       const res = importChamberBackup(reader.result);
       if (res.ok) {
-        setData(res.data);
+        commitData(res.data);
         setSelectedCaseId(res.data.cases[0]?.id || '');
-        showToast(isHindi ? 'बैकअप सफलतापूर्वक रीस्टोर हुआ।' : 'Chamber backup restored.');
+        showToast(isHindi ? 'बैकअप सफलतापूर्वक रीस्टोर हुआ।' : 'Chamber backup restored & synced to cloud.');
       } else {
         showToast(res.error);
       }
@@ -475,12 +572,21 @@ export default function LawyerDashboard({ onBack }) {
     e.target.value = '';
   };
 
-  const handleSaveNewPin = (e) => {
+  const handleSaveNewPin = async (e) => {
     e.preventDefault();
     const res = setAdminPin(newPinInput);
     if (res.ok) {
+      if (activePin) {
+        await changeAdminCloudPin(activePin, res.pin);
+      }
+      setActivePin(res.pin);
+      try {
+        sessionStorage.setItem(PIN_SESSION_VAL_KEY, res.pin);
+      } catch {
+        /* ignore */
+      }
       setNewPinInput('');
-      showToast(isHindi ? 'नया चैंबर पिन सेव हो गया।' : 'New Chamber PIN saved on this device.');
+      showToast(isHindi ? 'नया चैंबर पिन क्लाउड पर सेव हो गया।' : 'New Chamber PIN saved across all devices.');
     } else {
       showToast(res.error);
     }
@@ -488,10 +594,10 @@ export default function LawyerDashboard({ onBack }) {
 
   const handleClearDemo = () => {
     const empty = clearDemoData();
-    setData(empty);
+    commitData(empty);
     setSelectedCaseId('');
     setConfirmClearDemo(false);
-    showToast(isHindi ? 'डिवाइस का स्थानीय डेटा साफ़ हो गया।' : 'Local device register wiped cleanly.');
+    showToast(isHindi ? 'डिवाइस का स्थानीय डेटा साफ़ हो गया।' : 'Local & cloud register wiped cleanly.');
   };
 
   // Cause list sorted by nextHearingDate
@@ -604,15 +710,25 @@ export default function LawyerDashboard({ onBack }) {
               <div className="leading-tight truncate">
                 <p className="text-[13.5px] font-semibold text-ink truncate">Chamber 415 App</p>
                 <p className="text-[10.5px] text-ink-muted flex items-center gap-1">
-                  {isOnline ? (
-                    <>
-                      <Wifi className="w-2.5 h-2.5 text-emerald-600" aria-hidden="true" />
-                      <span>Online</span>
-                    </>
-                  ) : (
+                  {!isOnline ? (
                     <>
                       <WifiOff className="w-2.5 h-2.5 text-amber-600" aria-hidden="true" />
                       <span>Offline Court Mode</span>
+                    </>
+                  ) : cloudStatus === 'synced' ? (
+                    <>
+                      <Cloud className="w-2.5 h-2.5 text-emerald-600" aria-hidden="true" />
+                      <span>Cloud Synced</span>
+                    </>
+                  ) : cloudStatus === 'syncing' ? (
+                    <>
+                      <RefreshCw className="w-2.5 h-2.5 text-gold animate-spin" aria-hidden="true" />
+                      <span>Syncing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Wifi className="w-2.5 h-2.5 text-emerald-600" aria-hidden="true" />
+                      <span>Online</span>
                     </>
                   )}
                 </p>
@@ -656,6 +772,21 @@ export default function LawyerDashboard({ onBack }) {
                 हि
               </button>
             </div>
+
+            {unlocked && isOnline && activePin && (
+              <button
+                type="button"
+                onClick={() => pullFromCloud(activePin, false)}
+                className="inline-flex items-center gap-1 rounded-full bg-paper-soft hover:bg-black/[0.06] px-2.5 py-1.5 text-[12px] font-medium text-ink transition"
+                title="Sync from Cloudflare Cloud"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-gold ${cloudStatus === 'syncing' ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">Sync</span>
+              </button>
+            )}
 
             {unlocked && (
               <button
@@ -736,9 +867,9 @@ export default function LawyerDashboard({ onBack }) {
                 </p>
               )}
 
-              <button type="submit" className="btn-primary w-full py-3.5">
+              <button type="submit" disabled={unlocking} className="btn-primary w-full py-3.5 disabled:opacity-60">
                 <Lock className="w-4 h-4" aria-hidden="true" />
-                {at.unlockBtn}
+                {unlocking ? (isHindi ? 'खोल रहे हैं...' : 'Unlocking & Syncing...') : at.unlockBtn}
               </button>
 
               <p className="text-center text-[12px] text-ink-faint">

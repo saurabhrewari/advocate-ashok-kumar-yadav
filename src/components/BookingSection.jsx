@@ -28,7 +28,7 @@ import {
   buildUpiUri,
 } from '../utils/bookingHelpers';
 import { useInView } from '../hooks/useInView';
-import { loadPlatformData, createLeadRecord } from '../services/platformStore';
+import { loadPlatformData, createLeadRecord, submitLeadToCloud } from '../services/platformStore';
 import { downloadIcsFile } from '../lib/notifications';
 
 const URGENCY_CHOICES = [
@@ -225,28 +225,30 @@ export default function BookingSection({
     const urgencyEnglish =
       urgency === 'urgent' ? 'Urgent Bail' : urgency === 'summons' ? 'Court Notice' : 'Standard';
 
-    // Save silently into local platformStore (runs conflict detection for Admin queue only;
+    // Save silently into local platformStore + Cloudflare KV cloud (runs conflict detection for Admin queue only;
     // never reveals existing client names to public users)
+    const leadPayload = {
+      ref,
+      mode: consultationMode,
+      name: trimmedName,
+      phone: mobileCheck.normalized,
+      city: city.trim() || 'Rewari',
+      practiceAreaId: area.id,
+      matter: area.title,
+      opposingParty: trimmedOpposing,
+      urgency,
+      date,
+      slotLabel: slotText,
+      utr: cleanUtr,
+      note: note.trim(),
+    };
     try {
       const currentData = loadPlatformData();
-      createLeadRecord(currentData, {
-        ref,
-        mode: consultationMode,
-        name: trimmedName,
-        phone: mobileCheck.normalized,
-        city: city.trim() || 'Rewari',
-        practiceAreaId: area.id,
-        matter: area.title,
-        opposingParty: trimmedOpposing,
-        urgency,
-        date,
-        slotLabel: slotText,
-        utr: cleanUtr,
-        note: note.trim(),
-      });
+      createLeadRecord(currentData, leadPayload);
     } catch {
       /* ignore local storage errors so booking flow never blocks */
     }
+    submitLeadToCloud(leadPayload);
 
     const payload = {
       access_key: 'e6982a43-1fc4-4ef9-9766-5b0306ab6f4b',
