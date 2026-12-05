@@ -590,10 +590,17 @@ export default function LawyerDashboard({ onBack }) {
               <span className="hidden sm:inline">{at.backToSite}</span>
             </button>
             <span className="hidden sm:inline text-black/15">|</span>
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-7 h-7 rounded-lg bg-night text-gold-light font-serif font-bold text-[11px] flex items-center justify-center shrink-0 ring-1 ring-gold/40">
-                415
-              </span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl overflow-hidden bg-night shrink-0 ring-1 ring-gold/60 shadow-sm">
+                <picture>
+                  <source srcSet="/advocate-portrait.webp" type="image/webp" />
+                  <img
+                    src="/advocate-portrait.jpg"
+                    alt="Advocate Ashok Kumar Yadav"
+                    className="w-full h-full object-cover object-top"
+                  />
+                </picture>
+              </div>
               <div className="leading-tight truncate">
                 <p className="text-[13.5px] font-semibold text-ink truncate">Chamber 415 App</p>
                 <p className="text-[10.5px] text-ink-muted flex items-center gap-1">
@@ -669,13 +676,28 @@ export default function LawyerDashboard({ onBack }) {
         {!unlocked ? (
           <div className="max-w-sm mx-auto rise">
             <div className="text-center">
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-night text-gold-light font-serif font-bold text-[22px] flex flex-col items-center justify-center ring-1 ring-gold/50 shadow-lg">
-                <span>AKY</span>
-                <span className="text-[8px] font-sans tracking-[0.2em] text-gold-light/80 -mt-1">
-                  415
+              <div className="relative w-28 h-28 sm:w-32 sm:h-32 mx-auto">
+                <div
+                  className="absolute -inset-2 rounded-[32px] bg-gold/20 blur-xl pointer-events-none"
+                  aria-hidden="true"
+                />
+                <div className="relative w-full h-full rounded-[28px] overflow-hidden bg-night ring-2 ring-gold/75 shadow-[0_20px_45px_-16px_rgba(11,11,13,0.45)] p-1">
+                  <div className="w-full h-full rounded-[22px] overflow-hidden ring-1 ring-white/15">
+                    <picture>
+                      <source srcSet="/advocate-portrait.webp" type="image/webp" />
+                      <img
+                        src="/advocate-portrait.jpg"
+                        alt="Advocate Ashok Kumar Yadav"
+                        className="w-full h-full object-cover object-top"
+                      />
+                    </picture>
+                  </div>
+                </div>
+                <span className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-night text-gold-light font-mono text-[10.5px] font-semibold tracking-[0.16em] ring-1 ring-gold/60 shadow-md whitespace-nowrap">
+                  AKY · 415
                 </span>
               </div>
-              <p className="eyebrow mt-5">{at.eyebrow}</p>
+              <p className="eyebrow mt-6">{at.eyebrow}</p>
               <h1 className="text-[28px] font-semibold tracking-tightest mt-1.5 text-ink">
                 {isHindi ? 'चैंबर 415 प्रैक्टिस ऐप' : 'Chamber 415 Practice App'}
               </h1>
