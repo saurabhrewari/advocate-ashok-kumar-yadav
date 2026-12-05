@@ -473,7 +473,7 @@ export default function LawyerDashboard({ onBack }) {
     setData(empty);
     setSelectedCaseId('');
     setConfirmClearDemo(false);
-    showToast(isHindi ? 'डेमो डेटा साफ़ हो गया। अब असली केस जोड़ें।' : 'Demo data cleared. Ready for real cases.');
+    showToast(isHindi ? 'डिवाइस का स्थानीय डेटा साफ़ हो गया।' : 'Local device register wiped cleanly.');
   };
 
   // Cause list sorted by nextHearingDate
@@ -702,7 +702,9 @@ export default function LawyerDashboard({ onBack }) {
               </button>
 
               <p className="text-center text-[12px] text-ink-faint">
-                Default PIN: <span className="font-mono font-semibold text-ink-soft">4150</span> (changeable inside App Settings)
+                {isHindi
+                  ? 'निजी चैंबर 415 कार्यक्षेत्र · ऐप सेटिंग्स में पिन बदलें'
+                  : 'Private Chamber 415 Workspace · Manage PIN in App Settings'}
               </p>
             </form>
 
@@ -2070,11 +2072,11 @@ export default function LawyerDashboard({ onBack }) {
                   <div className="rounded-[24px] bg-white p-6 ring-1 ring-black/10 space-y-3">
                     <h3 className="text-[16px] font-semibold text-ink flex items-center gap-2">
                       <RotateCcw className="w-4 h-4 text-gold" aria-hidden="true" />
-                      Start Fresh for Real Court Work
+                      Reset Local Device Register
                     </h3>
                     <p className="text-[13px] text-ink-muted">
-                      Clear the sample demo case and sample leads so your Chamber App contains only
-                      your real clients and hearings.
+                      Permanently clear all cases, leads, and fee entries stored on this device.
+                      Export a JSON backup first if you want to keep a copy.
                     </p>
                     {!confirmClearDemo ? (
                       <button
@@ -2083,7 +2085,7 @@ export default function LawyerDashboard({ onBack }) {
                         className="inline-flex items-center gap-1.5 rounded-full bg-red-50 hover:bg-red-100 text-red-800 px-4 py-2 text-[13px] font-medium transition"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        Clear Demo Data
+                        Wipe Local Data
                       </button>
                     ) : (
                       <div className="flex items-center gap-2.5">
@@ -2092,7 +2094,7 @@ export default function LawyerDashboard({ onBack }) {
                           onClick={handleClearDemo}
                           className="rounded-full bg-red-700 text-white px-4 py-2 text-[13px] font-semibold hover:bg-red-800 transition"
                         >
-                          Confirm Clear All
+                          Confirm Wipe All
                         </button>
                         <button
                           type="button"

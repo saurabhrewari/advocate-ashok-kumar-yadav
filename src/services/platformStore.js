@@ -1,7 +1,7 @@
 import { LAWYER } from '../data/legalData.js';
 import { buildUpiUri, validateIndianMobile } from '../utils/bookingHelpers.js';
 
-const STORAGE_KEY = 'aky_legal_platform_v2';
+const STORAGE_KEY = 'aky_legal_platform_v3';
 const PIN_STORAGE_KEY = 'aky_admin_pin_v1';
 
 export const ADMIN_PIN = '4150';
@@ -14,12 +14,6 @@ export const COURT_COMPLEXES = [
   'Judicial Complex, Kosli',
   'SDM / Revenue Court, Rewari',
 ];
-
-export const DEMO_PORTAL_CREDENTIALS = {
-  ref: 'AKY-415-DEMO',
-  phone: '9812000415',
-  otp: '4150',
-};
 
 export const CASE_STAGES = [
   'Consultation Completed',
@@ -90,156 +84,13 @@ export const DEFAULT_DOC_CHECKLIST = {
   ],
 };
 
-const SEED_DATA = {
-  leads: [
-    {
-      id: 'AKY-4102',
-      clientName: 'Ramesh Kumar',
-      phone: '9812011223',
-      city: 'Rewari',
-      practiceAreaId: 'property-land',
-      practiceArea: 'Property & Land',
-      opposingParty: 'Suresh Chand & Others',
-      urgency: 'summons',
-      mode: 'chamber',
-      fee: 'Free',
-      date: '2026-12-07',
-      slotLabel: 'Morning (10 – 1)',
-      utr: 'N/A',
-      summary: 'Ancestral agricultural land partition and stay order inquiry in Rewari tehsil.',
-      status: 'new',
-      conflictMatch: null,
-      createdAt: '2026-12-05T09:15:00.000Z',
-    },
-    {
-      id: 'AKY-4108',
-      clientName: 'Vikram Singh',
-      phone: '9812044556',
-      city: 'Bawal',
-      practiceAreaId: 'criminal-bail',
-      practiceArea: 'Criminal & Bail',
-      opposingParty: 'State of Haryana',
-      urgency: 'urgent',
-      mode: 'phone',
-      fee: '₹99',
-      date: '2026-12-06',
-      slotLabel: 'Evening (5 – 7)',
-      utr: '434019283746',
-      summary: 'Urgent anticipatory bail guidance needed for FIR registered at PS Bawal.',
-      status: 'new',
-      conflictMatch: null,
-      createdAt: '2026-12-05T11:30:00.000Z',
-    },
-    {
-      id: 'AKY-4115',
-      clientName: 'Maheshwari Devi',
-      phone: '9812077889',
-      city: 'Kosli',
-      practiceAreaId: 'property-land',
-      practiceArea: 'Property & Land',
-      opposingParty: 'Harish Yadav',
-      urgency: 'normal',
-      mode: 'chamber',
-      fee: 'Free',
-      date: '2026-12-08',
-      slotLabel: 'Afternoon (2 – 4)',
-      utr: 'N/A',
-      summary: 'Boundary demarcation dispute adjacent to Sector 4 agricultural plot.',
-      status: 'conflict_flagged',
-      conflictMatch: {
-        conflict: true,
-        caseId: 'AKY-415-DEMO',
-        matchedParty: 'Harish Yadav',
-        caseTitle: 'Ancestral Land Partition & Stay Suit',
-        reason: 'Opposing party matches existing client',
-      },
-      createdAt: '2026-12-05T13:05:00.000Z',
-    },
-  ],
-  cases: [
-    {
-      id: 'AKY-415-DEMO',
-      clientName: 'Harish Yadav',
-      phone: '9812000415',
-      title: 'Ancestral Land Partition & Stay Suit',
-      practiceArea: 'Property & Land',
-      courtName: 'Civil Judge (Jr. Div.), District Court Rewari',
-      courtRoom: 'Court Room No. 4, Judicial Complex Rewari',
-      cnrNumber: 'HRRE02-001482-2026',
-      stage: 'Filed in Court',
-      nextHearingDate: '2026-12-12',
-      opposingParty: 'Mahesh Kumar & Sons',
-      opposingCounsel: 'Adv. R. P. Sharma (Rewari Bar)',
-      latestClientNote:
-        'Plaint and interim stay application filed. Next date is fixed for notice & appearance of opposite party.',
-      hearings: [
-        {
-          id: 'hr-1',
-          date: '2026-11-24',
-          courtRoom: 'Filing Counter · District Court Rewari',
-          stage: 'Filed in Court',
-          notes: 'Suit registered and CNR number allotted. Court fee receipt attached to file.',
-        },
-        {
-          id: 'hr-2',
-          date: '2026-12-12',
-          courtRoom: 'Court Room No. 4, Judicial Complex Rewari',
-          stage: 'Next Hearing Date',
-          notes: 'Notice to opposite party and arguments on temporary injunction (Order 39 Rule 1 & 2 CPC).',
-        },
-      ],
-      documents: [
-        {
-          id: 'doc-1',
-          label: 'Aadhaar / ID Proof',
-          status: 'verified',
-          fileName: 'harish_aadhaar.pdf',
-          uploadedAt: '2026-11-20',
-        },
-        {
-          id: 'doc-2',
-          label: 'Property Registry / Sale Deed',
-          status: 'verified',
-          fileName: 'sale_deed_1998.pdf',
-          uploadedAt: '2026-11-21',
-        },
-        {
-          id: 'doc-3',
-          label: 'Latest Jamabandi / Mutation',
-          status: 'uploaded',
-          fileName: 'jamabandi_2026.jpg',
-          uploadedAt: '2026-12-01',
-        },
-        {
-          id: 'doc-4',
-          label: 'Signed Vakalatnama',
-          status: 'pending',
-          fileName: '',
-          uploadedAt: '',
-        },
-      ],
-      billing: [
-        {
-          id: 'bill-1',
-          label: 'Drafting & Court Filing Fee',
-          amount: 5500,
-          status: 'paid',
-          date: '2026-11-24',
-        },
-        {
-          id: 'bill-2',
-          label: 'Interim Stay Arguments Stage',
-          amount: 3500,
-          status: 'pending',
-          date: '2026-12-12',
-        },
-      ],
-    },
-  ],
+const EMPTY_DATA = {
+  leads: [],
+  cases: [],
 };
 
-function cloneSeed() {
-  return JSON.parse(JSON.stringify(SEED_DATA));
+function cloneEmpty() {
+  return { leads: [], cases: [] };
 }
 
 function getStorage() {
@@ -375,17 +226,17 @@ export function detectConflict(opposingParty, clientNameOrCases = '', maybeCases
 
 export function loadPlatformData() {
   const storage = getStorage();
-  if (!storage) return cloneSeed();
+  if (!storage) return cloneEmpty();
   try {
     const raw = storage.getItem(STORAGE_KEY);
-    if (!raw) return cloneSeed();
+    if (!raw) return cloneEmpty();
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.leads) || !Array.isArray(parsed.cases)) {
-      return cloneSeed();
+      return cloneEmpty();
     }
     return parsed;
   } catch {
-    return cloneSeed();
+    return cloneEmpty();
   }
 }
 

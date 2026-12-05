@@ -19,7 +19,6 @@ import { LAWYER } from '../data/legalData';
 import { formatDisplayDate } from '../utils/bookingHelpers';
 import {
   CASE_STAGES,
-  DEMO_PORTAL_CREDENTIALS,
   loadPlatformData,
   findClientCase,
   uploadClientDocMetadata,
@@ -69,8 +68,8 @@ export default function ClientPortal({ onBack }) {
     if (cleanOtp.length !== 4) {
       setError(
         isHindi
-          ? 'कृपया 4 अंकों का OTP दर्ज करें (डेमो OTP: 4150)।'
-          : 'Please enter the 4-digit OTP (Demo OTP: 4150).'
+          ? 'कृपया अपने पंजीकृत मोबाइल नंबर के अंतिम 4 अंक दर्ज करें।'
+          : 'Please enter the last 4 digits of your registered mobile number.'
       );
       return;
     }
@@ -80,6 +79,15 @@ export default function ClientPortal({ onBack }) {
 
     const matchedCase = findClientCase(fresh, query);
     if (matchedCase) {
+      const regLast4 = String(matchedCase.phone || '').replace(/\D/g, '').slice(-4);
+      if (regLast4 && cleanOtp !== regLast4) {
+        setError(
+          isHindi
+            ? 'अंतिम 4 अंक मेल नहीं खाते। कृपया पंजीकृत मोबाइल के अंतिम 4 अंक दर्ज करें।'
+            : 'Access code does not match. Enter the last 4 digits of your registered mobile number.'
+        );
+        return;
+      }
       setActiveCaseId(matchedCase.id);
       setActiveLeadOnly(null);
       return;
@@ -92,18 +100,21 @@ export default function ClientPortal({ onBack }) {
       (l) => l.id.toUpperCase() === upper || (digits.length === 10 && String(l.phone).endsWith(digits))
     );
     if (matchedLead) {
+      const regLast4 = String(matchedLead.phone || '').replace(/\D/g, '').slice(-4);
+      if (regLast4 && cleanOtp !== regLast4) {
+        setError(
+          isHindi
+            ? 'अंतिम 4 अंक मेल नहीं खाते। कृपया पंजीकृत मोबाइल के अंतिम 4 अंक दर्ज करें।'
+            : 'Access code does not match. Enter the last 4 digits of your registered mobile number.'
+        );
+        return;
+      }
       setActiveCaseId(null);
       setActiveLeadOnly(matchedLead);
       return;
     }
 
     setError(pt.notFound);
-  };
-
-  const fillDemo = () => {
-    setIdentifier(DEMO_PORTAL_CREDENTIALS.ref);
-    setOtp(DEMO_PORTAL_CREDENTIALS.otp);
-    setError('');
   };
 
   const handleFileAttach = (docId, fileObj) => {
@@ -251,7 +262,7 @@ export default function ClientPortal({ onBack }) {
                   htmlFor="portal-otp"
                   className="block text-[12.5px] font-medium text-ink-soft mb-1.5 ml-1"
                 >
-                  {pt.otpLabel}
+                  {isHindi ? 'पंजीकृत मोबाइल के अंतिम 4 अंक' : 'Last 4 Digits of Registered Mobile'}
                 </label>
                 <input
                   id="portal-otp"
@@ -260,7 +271,7 @@ export default function ClientPortal({ onBack }) {
                   maxLength={4}
                   value={otp}
                   onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder={pt.otpPlaceholder}
+                  placeholder="••••"
                   className="field font-mono tracking-[0.25em]"
                 />
               </div>
@@ -278,17 +289,6 @@ export default function ClientPortal({ onBack }) {
                 <Lock className="w-4 h-4" aria-hidden="true" />
                 {pt.lookupBtn}
               </button>
-
-              <div className="pt-2 border-t border-paper-line flex flex-col items-center gap-2 text-center">
-                <p className="text-[12px] text-ink-faint">{pt.demoHint}</p>
-                <button
-                  type="button"
-                  onClick={fillDemo}
-                  className="text-[12.5px] font-medium text-gold hover:underline underline-offset-4"
-                >
-                  {isHindi ? 'डेमो केस भरें (AKY-415-DEMO)' : 'Auto-fill demo case (AKY-415-DEMO)'}
-                </button>
-              </div>
             </form>
 
             <p className="mt-6 text-center text-[12px] text-ink-faint flex items-center justify-center gap-1.5">

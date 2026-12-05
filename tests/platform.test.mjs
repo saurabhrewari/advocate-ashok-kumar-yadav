@@ -7,10 +7,15 @@ import { fileURLToPath } from 'node:url';
 import {
   detectConflict,
   loadPlatformData,
+  addDirectCase,
+  addCasePayment,
+  togglePaymentStatus,
   createLeadRecord,
   convertLeadToCase,
   findClientCase,
   generateUpiFeeLink,
+  exportChamberBackup,
+  importChamberBackup,
 } from '../src/services/platformStore.js';
 import {
   generateConsultationIcs,
@@ -181,14 +186,38 @@ test('RFC 5545 .ics calendar generation: VCALENDAR/VEVENT, 24h & 1h VALARM, Cham
   assert.ok(upi.includes('Advocate%20Ashok%20Kumar%20Yadav'));
 });
 
-test('Platform store helpers: demo lookup, lead creation with conflict flag, UPI fee link, WhatsApp URL', () => {
-  const seed = loadPlatformData();
-  const demo = findClientCase(seed, 'AKY-415-DEMO');
-  assert.ok(demo);
-  assert.equal(demo.clientName, 'Harish Yadav');
-  assert.equal(findClientCase(seed, '+91 98120 00415')?.id, 'AKY-415-DEMO');
+test('Platform store: starts clean (zero demo data), registers real cases, flags conflicts, tracks fees & backup', () => {
+  const initial = loadPlatformData();
+  assert.deepEqual(initial, { leads: [], cases: [] });
 
-  const { data: afterLead, lead } = createLeadRecord(seed, {
+  const { data: withCase, created } = addDirectCase(initial, {
+    id: 'AKY-1001',
+    clientName: 'Harish Yadav',
+    phone: '9812000415',
+    title: 'Land Partition Suit',
+    practiceAreaId: 'property-land',
+    practiceArea: 'Property & Land',
+    opposingParty: 'Mahesh Kumar & Sons',
+    nextHearingDate: '2026-12-12',
+    agreedFee: 9000,
+    paidFee: 5500,
+  });
+  assert.equal(created.id, 'AKY-1001');
+  assert.equal(findClientCase(withCase, 'AKY-1001')?.clientName, 'Harish Yadav');
+  assert.equal(findClientCase(withCase, '+91 98120 00415')?.id, 'AKY-1001');
+  assert.equal(created.billing.length, 2);
+
+  const afterFee = addCasePayment(withCase, 'AKY-1001', {
+    label: 'Appearance Fee',
+    amount: 1500,
+    status: 'pending',
+    mode: 'UPI',
+  });
+  const newBillId = afterFee.cases[0].billing[0].id;
+  const afterToggle = togglePaymentStatus(afterFee, 'AKY-1001', newBillId);
+  assert.equal(afterToggle.cases[0].billing[0].status, 'paid');
+
+  const { data: afterLead, lead } = createLeadRecord(afterToggle, {
     ref: 'AKY-TEST-1',
     name: 'Test Client',
     phone: '9812099999',
@@ -200,16 +229,21 @@ test('Platform store helpers: demo lookup, lead creation with conflict flag, UPI
     slotLabel: 'Morning (10 – 1)',
   });
   assert.equal(lead.status, 'conflict_flagged');
-  assert.equal(lead.conflictMatch?.caseId, 'AKY-415-DEMO');
+  assert.equal(lead.conflictMatch?.caseId, 'AKY-1001');
 
   const converted = convertLeadToCase(afterLead, 'AKY-TEST-1');
   assert.ok(converted.cases.some((c) => c.id === 'AKY-TEST-1'));
 
-  const fee = generateUpiFeeLink({ amount: 3500, caseId: 'AKY-415-DEMO', clientName: 'Harish Yadav' });
+  const backupJson = exportChamberBackup(converted);
+  const restored = importChamberBackup(backupJson);
+  assert.equal(restored.ok, true);
+  assert.equal(restored.data.cases.length, 2);
+
+  const fee = generateUpiFeeLink({ amount: 3500, caseId: 'AKY-1001', clientName: 'Harish Yadav' });
   assert.ok(fee.uri.includes('am=3500'));
   assert.ok(fee.uri.includes('adv.ashokkumar.rewari%40okaxis'));
 
-  const waUrl = buildClientWhatsAppUrl('9812000415', buildCaseUpdateMessage(demo));
+  const waUrl = buildClientWhatsAppUrl('9812000415', buildCaseUpdateMessage(created));
   assert.ok(waUrl.startsWith('https://wa.me/919812000415?text='));
 });
 
